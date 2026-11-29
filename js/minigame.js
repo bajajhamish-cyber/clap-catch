@@ -392,8 +392,19 @@ function mgClickerUI() {
     el("clickSq").textContent = Math.floor(m.sq).toLocaleString();
     el("clickRates").textContent = `${m.click} per click · ${m.auto.toLocaleString()} every second (even while you're away)`;
     el("clickRank").textContent = m.rank ? `You're number ${m.rank}` : "";
-    el("clickShop").innerHTML = Object.entries(MINI.CLICK_UPGRADES).map(([k, u]) =>
-      `<button type="button" class="clickUp" data-cu="${k}" ${m.sq >= m.costs[k] ? "" : "disabled"}><b>${u.name}</b> <span class="muted small">(you have ${m.lv[k] || 0})</span><br><span class="small">${u.desc}</span><span class="clickCost">🟦 ${m.costs[k].toLocaleString()}</span></button>`).join("");
+    const ks = Object.keys(MINI.CLICK_UPGRADES);
+    let shown = 0, teased = false;
+    el("clickShop").innerHTML = ks.map(k => {
+      const u = MINI.CLICK_UPGRADES[k], have = m.lv[k] || 0;
+      if (!clickOpen(k, m.lv)) {
+        if (teased) return "";
+        teased = true;
+        return `<div class="clickUp clickLocked"><b>🔒 ???</b><br><span class="small muted">Buy 1 ${esc(MINI.CLICK_UPGRADES[ks[ks.indexOf(k) - 1]].name)} to unlock</span></div>`;
+      }
+      shown++;
+      const maxed = u.max && have >= u.max;
+      return `<button type="button" class="clickUp" data-cu="${k}" ${!maxed && m.sq >= m.costs[k] ? "" : "disabled"}><b>${u.icon} ${u.name}</b> <span class="muted small">(you have ${have}${u.max ? "/" + u.max : ""})</span><br><span class="small">${u.desc}</span><span class="clickCost">${maxed ? "MAX" : "🟦 " + m.costs[k].toLocaleString()}</span></button>`;
+    }).join("") + `<div class="muted small">${shown} of ${ks.length} upgrades unlocked</div>`;
     document.querySelectorAll("[data-cu]").forEach(b => b.onclick = () => mgSend({ t: "buy", item: b.dataset.cu }));
   }
   if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";

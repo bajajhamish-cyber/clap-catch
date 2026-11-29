@@ -608,16 +608,35 @@ const MINI = {
     ultra: "Everyone in the game against one giant boss. Doors open at 11:15 am (Canberra time), the boss attacks from 11:20 to 11:30 am. Get hit once and you're out. Everyone still standing at 11:30 gets 120 points.",
     duel: "1 on 1, one ball. Throw it down your lane, dodge theirs. The lanes shrink and the ball gets faster. Winner gets 50 points.",
     tag: "One random player is IT. Get touched and you're IT too. Last one standing wins 100 points. Stay to the end: +10 (+20 for whoever started as IT). Leave mid-game: -5 (-10 for the first IT).",
-    clicker: "Click to make squares and buy upgrades that make more. Whoever has the most squares at midnight wins 500 points. Squares don't carry over to next time.",
+    clicker: "Click to make squares and buy upgrades that make more. New upgrades unlock as you go. Whoever has the most squares at midnight wins 800 points. Squares don't carry over to next time.",
   },
   SLOTS: { color: 8, tag: 8, duel: 2 },
-  COLOR_PTS: 30, ULTRA_PTS: 120, DUEL_PTS: 50, TAG_WIN: 100, TAG_STAY: 10, TAG_IT_STAY: 20, TAG_LEAVE: 5, TAG_IT_LEAVE: 10, CLICK_WIN: 500,
+  COLOR_PTS: 30, ULTRA_PTS: 120, DUEL_PTS: 50, TAG_WIN: 100, TAG_STAY: 10, TAG_IT_STAY: 20, TAG_LEAVE: 5, TAG_IT_LEAVE: 10, CLICK_WIN: 800,
   ULTRA_JOIN: [11, 15], ULTRA_START: [11, 20], ULTRA_END: [11, 30],
+  // In this order. The first two are open from the start; each one after that unlocks once you own the one before it.
+  // click: squares added per click, auto: squares per second, boost: doubles all your squares per second.
   CLICK_UPGRADES: {
-    click:   { name: "Bigger clicks", cost: 25,    grow: 1.55, desc: "+1 square per click" },
-    auto:    { name: "Auto square",   cost: 60,    grow: 1.6,  desc: "+1 square every second" },
-    factory: { name: "Square factory", cost: 1500, grow: 1.75, desc: "+15 squares every second" },
-    mega:    { name: "Mega factory",  cost: 25000, grow: 1.9,  desc: "+200 squares every second" },
+    click:   { name: "Bigger clicks",  icon: "👆", cost: 25,         grow: 1.55, click: 1,      desc: "+1 square per click" },
+    auto:    { name: "Auto square",    icon: "⏱️", cost: 60,         grow: 1.6,  auto: 1,       desc: "+1 square every second" },
+    helper:  { name: "Square helper",  icon: "🧑‍🔧", cost: 400,     grow: 1.65, auto: 5,       desc: "+5 squares every second" },
+    factory: { name: "Square factory", icon: "🏭", cost: 1500,       grow: 1.75, auto: 15,      desc: "+15 squares every second" },
+    glove:   { name: "Golden glove",   icon: "🧤", cost: 4000,       grow: 1.7,  click: 10,     desc: "+10 squares per click" },
+    mine:    { name: "Square mine",    icon: "⛏️", cost: 9000,       grow: 1.8,  auto: 60,      desc: "+60 squares every second" },
+    mega:    { name: "Mega factory",   icon: "🏗️", cost: 25000,      grow: 1.9,  auto: 200,     desc: "+200 squares every second" },
+    hammer:  { name: "Square hammer",  icon: "🔨", cost: 80000,      grow: 1.8,  click: 100,    desc: "+100 squares per click" },
+    tower:   { name: "Square tower",   icon: "🗼", cost: 180000,     grow: 2.0,  auto: 800,     desc: "+800 squares every second" },
+    boost:   { name: "Double time",    icon: "⚡", cost: 500000,     grow: 8,    boost: 1, max: 3, desc: "Doubles ALL your squares per second (max 3)" },
+    city:    { name: "Square city",    icon: "🏙️", cost: 1200000,    grow: 2.1,  auto: 3500,    desc: "+3,500 squares every second" },
+    rocket:  { name: "Square rocket",  icon: "🚀", cost: 9000000,    grow: 2.2,  auto: 15000,   desc: "+15,000 squares every second" },
+    planet:  { name: "Square planet",  icon: "🪐", cost: 70000000,   grow: 2.3,  auto: 80000,   desc: "+80,000 squares every second" },
+    galaxy:  { name: "Square galaxy",  icon: "🌌", cost: 600000000,  grow: 2.5,  auto: 500000,  desc: "+500,000 squares every second" },
   },
 };
 function clickCost(item, lv) { const u = MINI.CLICK_UPGRADES[item]; return Math.round(u.cost * Math.pow(u.grow, lv || 0)); }
+// Is this upgrade open yet? (the first two always; the rest once you own one of the upgrade before it)
+function clickOpen(item, lvs) { const ks = Object.keys(MINI.CLICK_UPGRADES), i = ks.indexOf(item); return i >= 0 && (i < 2 || ((lvs || {})[ks[i - 1]] || 0) > 0); }
+function clickRates(lvs) {
+  const l = lvs || {}; let click = 1, auto = 0;
+  for (const [k, u] of Object.entries(MINI.CLICK_UPGRADES)) { click += (u.click || 0) * (l[k] || 0); auto += (u.auto || 0) * (l[k] || 0); }
+  return { click, auto: auto * Math.pow(2, Math.min(l.boost || 0, MINI.CLICK_UPGRADES.boost.max)) };
+}

@@ -486,6 +486,8 @@ body.u3 .announceBtn.active { background: #f2c14e; color: #1b1500; }
 .clickSide h3 { margin: 6px 0 0; }
 .clickUp { display: block; width: 100%; text-align: left; position: relative; margin-bottom: 6px; background: #1e2129; }
 .clickCost { position: absolute; right: 10px; top: 10px; font-weight: 700; }
+#clickShop { max-height: 360px; overflow-y: auto; padding-right: 4px; }
+.clickLocked { padding: 8px 12px; border-radius: 8px; border: 1px dashed #3a3f4b; opacity: .75; cursor: default; }
 @media (max-width: 700px) { #clickerUI { grid-template-columns: 1fr; } }
 
 /* ---------------- Level Maker ---------------- */
