@@ -362,6 +362,8 @@ function drawStory(t) {
     c.fillStyle = "rgba(0,0,0,.6)"; c.fillRect(330, 66, 300, 36);
     c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#e1bee7"; c.fillText(`⇅ CONTROLS FLIPPED ${Math.max(0, (inv.until - now()) / 1000).toFixed(1)}`, 480, 90);
   } else if (inv.warnAt && inv.warnAt > now()) {
+    // boss fights: the last second before the flip, the screen flashes blue (then turns purple like always once it flips)
+    if (st.type === "boss" && inv.warnAt - now() <= 1000 && Math.floor(pnow / 120) % 2 === 0) { c.fillStyle = "rgba(41,121,255,.26)"; c.fillRect(0, 0, 960, 640); }
     c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = Math.floor(pnow / 150) % 2 ? "#e1bee7" : "#9c27b0";
     c.fillText(`Controls flip in ${((inv.warnAt - now()) / 1000).toFixed(1)}…`, 480, 90);
   }
