@@ -83,6 +83,7 @@ function joinGame(key) {
   });
 }
 function applyState(st) {
+  if (typeof gameSfx === "function") gameSfx(S, st);          // sounds for what just happened (throws, catches, outs...)
   S = st; players = st.players || {}; ball = st.ball; rules = st.rules || {}; doubles = st.doubles || {};
   fx = st.fx || {}; EVENT_ID = st.event || null; TURN = st.turn || 0; SD = st.sd || null;
   if (fx.clone && fx.clone.look) players = Object.assign({}, players, { [fx.clone.id]: fx.clone.look });   // the clone looks exactly like a player

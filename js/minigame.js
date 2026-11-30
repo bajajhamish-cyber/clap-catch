@@ -15,6 +15,11 @@ async function loadMiniInfo() {
 }
 function renderMiniCard() {
   const box = el("miniCard"); if (!box) return;
+  if (typeof lk === "function" && lk("mini")) {           // new players: the daily minigame opens at level 3
+    box.innerHTML = `<div class="miniHead"><span class="miniIcon">🎮</span><div style="flex:1"><div class="muted small">Daily minigame</div><h3>A new minigame every day</h3></div><span class="lockTag">🔒 Level ${lk("mini")}</span></div>
+      <div class="muted small">Level up to play it. Check the Level tab to see how.</div>`;
+    return;
+  }
   const m = MG_INFO;
   if (!m) { box.innerHTML = `<div class="muted small">Loading today's minigame…</div>`; return; }
   const id = m.today, t = Date.now(), nextIn = mgClock(m.nextAt - t);

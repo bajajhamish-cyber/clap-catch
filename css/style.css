@@ -572,3 +572,124 @@ body.u3 .announceBtn.active { background: #f2c14e; color: #1b1500; }
 .poolCard { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .poolNums { display: flex; gap: 28px; flex-wrap: wrap; }
 .poolBig { font-size: 26px; font-weight: 800; color: #ffd54f; }
+
+/* =====================================================================
+   Look v4: still flat and solid (no glass, no glow blobs), but with more
+   game to it: the circle from the game behind the logo, buttons you can
+   press, a colour for each mode, a level badge and a points chip.
+   ===================================================================== */
+body.u3 {
+  background-color: #111315;
+  /* the clap circle: a faint dashed ring of "players" behind the logo */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='100' viewBox='0 0 640 100'%3E%3Cellipse cx='320' cy='50' rx='300' ry='40' fill='none' stroke='%23262a30' stroke-width='2.5' stroke-dasharray='12 14'/%3E%3Cg fill='%23292d33'%3E%3Crect x='10' y='40' width='20' height='20' rx='2'/%3E%3Crect x='610' y='40' width='20' height='20' rx='2'/%3E%3Crect x='110' y='4' width='16' height='16' rx='2'/%3E%3Crect x='514' y='80' width='16' height='16' rx='2'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: center 8px;
+}
+body.u3 .logo { margin: 26px 0 12px; }
+
+/* buttons: solid, with a darker bottom edge you press down into */
+body.u3 button { box-shadow: 0 3px 0 #8f2c1a; border-radius: 5px; transition: transform .05s, box-shadow .05s; }
+body.u3 button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #8f2c1a; background: #c63f27; }
+body.u3 button.secondary { box-shadow: 0 3px 0 #1c1e21; }
+body.u3 button.secondary:active:not(:disabled) { box-shadow: 0 1px 0 #1c1e21; }
+body.u3 button.ghost, body.u3 .tabs button, body.u3 .adminSide button { box-shadow: none; }
+body.u3 button.ghost:active:not(:disabled), body.u3 .tabs button:active { transform: none; }
+body.u3 button:disabled { box-shadow: 0 3px 0 #1d1f21; }
+body.u3 button.big { font-size: 22px; padding: 18px; letter-spacing: .3px; box-shadow: 0 5px 0 #8f2c1a; }
+body.u3 button.big:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 #8f2c1a; }
+
+/* top bar: level badge + points chip */
+body.u3 .topbar { border-top: 3px solid #d6452b; padding: 10px 14px; }
+#whoami { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.lvChip { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 38px; height: 38px; background: #f2c14e; color: #1a1408;
+  border-radius: 4px; box-shadow: 0 3px 0 #a07a1f; font-family: "Barlow Semi Condensed", Arial, sans-serif; line-height: 1; }
+.lvChip small { font-size: 9px; font-weight: 700; letter-spacing: .5px; }
+.lvChip b { font-size: 18px; }
+body.u3 #pointsLbl { white-space: nowrap; background: #22201a; border: 1px solid #4a3f1f; border-radius: 20px; padding: 6px 14px; color: #f2c14e; }
+
+/* tabs: a bit more weight, locked ones dimmed with a lock */
+body.u3 .tabs button { font-weight: 600; letter-spacing: .2px; }
+body.u3 .tabs button.active { border-bottom-width: 3px; }
+.tabs button.locked { color: #5e6268 !important; }
+.tabs button.locked::after { content: " 🔒"; font-size: 11px; opacity: .8; }
+
+/* the four modes: each gets its own colour stripe */
+body.u3 .mode { border-top: 4px solid var(--mc, #3a3e44); position: relative; transition: border-color .12s, background .12s; }
+body.u3 .mode:hover { border-color: #3a3e44; border-top-color: var(--mc); background: #1d1f23; }
+body.u3 .mode.active { border-color: var(--mc); background: #1e2125; }
+.mode[data-mode="casual"] { --mc: #3fb5a3; }
+.mode[data-mode="competitive"] { --mc: #d6452b; }
+.mode[data-mode="story"] { --mc: #5b8def; }
+.mode[data-mode="grind"] { --mc: #8bbf4a; }
+body.u3 .mode h3 { font-size: 20px; }
+.mode.locked { opacity: .55; cursor: not-allowed; }
+.lockTag { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; color: #c9ccd1; background: #2b2e33; border-radius: 3px; padding: 2px 7px; vertical-align: middle; font-family: "Barlow", Arial, sans-serif; letter-spacing: 0; }
+
+/* the daily minigame card */
+body.u3 .miniCard { border-left: 4px solid #f2c14e; }
+
+/* Bot Grind buttons */
+body.u3 .grindBtns button.locked { opacity: .6; }
+body.u3 .grindBtns button .lockTag { display: block; margin: 6px auto 0; width: fit-content; }
+
+/* private rooms: locked for brand-new players */
+#privateLock:empty { display: none; }
+#privateBox.isLocked > *:not(#privateLock) { display: none !important; }
+
+/* shop packs: a coloured band on top */
+body.u3 .pack { border-top: 4px solid #3a3e44; }
+body.u3 .pack.storyPack { border-top-color: #5b8def; }
+body.u3 .pack .packHead { font-size: 19px; }
+body.u3 button.lockedBtn { background: #2a2c2f; color: #9aa0a6; box-shadow: 0 3px 0 #1d1f21; }
+
+/* "locked" tab page */
+.lockCard { text-align: center; padding: 36px 20px !important; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.lockCard h2 { margin: 0; }
+.lockCard p { margin: 0; max-width: 420px; }
+.lockBig { font-size: 54px; filter: grayscale(.6); opacity: .8; }
+.lockLevel { background: #23262a; border: 1px solid #34383d; border-radius: 4px; padding: 10px 16px; margin: 8px 0; }
+
+/* Daily Pool before level 12 */
+.poolCard.lockedCard { position: relative; }
+.poolCard.lockedCard > * { opacity: .25; pointer-events: none; }
+.poolCard.lockedCard::after { content: attr(data-lock); position: absolute; inset: auto 0 50% 0; text-align: center; font-weight: 700; font-size: 18px; color: #fff; }
+
+/* Level tab: the road to level 12 */
+.unlockRoad { margin-top: 12px; }
+.roadRow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #23262a; }
+.roadRow:last-child { border-bottom: none; }
+.roadLv { width: 34px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; font-weight: 700;
+  background: #23262a; color: #8d9198; font-family: "Barlow Semi Condensed", Arial, sans-serif; font-size: 17px; }
+.roadRow.got .roadLv { background: #2e4a2a; color: #9be08a; }
+.roadRow.next .roadLv { background: #f2c14e; color: #1a1408; box-shadow: 0 3px 0 #a07a1f; }
+.roadRow.later { opacity: .6; }
+.roadItems { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.roadItem { background: #202327; border: 1px solid #2f3337; border-radius: 3px; padding: 4px 8px; font-size: 14px; }
+.roadRow.next .roadItem { border-color: #5e4c1f; }
+.roadNext { font-size: 12px; font-weight: 700; color: #f2c14e; text-transform: uppercase; letter-spacing: 1px; }
+
+/* level up: what just unlocked */
+#unlockModal { display: none; position: fixed; inset: 0; background: #0c0d0f; z-index: 30; align-items: center; justify-content: center; }
+#unlockModal .box { background: #1a1c1f; border: 1px solid #2a2d31; border-top: 4px solid #f2c14e; border-radius: 4px; padding: 24px 28px; width: 440px; max-width: 94vw;
+  display: flex; flex-direction: column; gap: 10px; text-align: center; animation: unlockIn .35s ease-out; }
+#unlockModal h2 { margin: 0; font-size: 30px; }
+.unlockBurst { font-size: 46px; animation: unlockSpin .8s ease-out; }
+#unlockList { display: flex; flex-direction: column; gap: 8px; text-align: left; margin: 6px 0; }
+.unlockItem { display: flex; gap: 12px; align-items: center; background: #202327; border: 1px solid #2f3337; border-radius: 4px; padding: 10px 12px; animation: unlockIn .4s ease-out both; }
+.unlockItem:nth-child(2) { animation-delay: .1s; } .unlockItem:nth-child(3) { animation-delay: .2s; } .unlockItem:nth-child(4) { animation-delay: .3s; }
+.unlockIcon { font-size: 26px; }
+@keyframes unlockIn { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes unlockSpin { from { transform: scale(.3) rotate(-90deg); } 70% { transform: scale(1.2) rotate(10deg); } to { transform: none; } }
+
+/* login: a little live game above the form */
+.authHero { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 4px; }
+#authDemo { width: 520px; max-width: 94vw; height: auto; background: transparent; border: none; cursor: default; }
+.authTag { color: #b7bbc1; font-size: 15px; text-align: center; max-width: 380px; }
+.authTag b { color: #f2c14e; }
+body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
+
+/* sound on/off */
+#soundBtn { min-width: 44px; }
+@media (max-width: 640px) {
+  body.u3 { background-size: 380px auto; background-position: center 14px; }
+  .lvChip { width: 32px; height: 32px; } .lvChip b { font-size: 15px; }
+}

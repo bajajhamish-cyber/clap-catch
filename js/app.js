@@ -94,6 +94,7 @@ let currentTab = "play";
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   currentTab = b.dataset.tab;
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
+  if (TAB_LOCK[currentTab] && lk(TAB_LOCK[currentTab])) { showLockedTab(TAB_LOCK[currentTab]); if (typeof sfx === "function") sfx("locked"); return; }   // new players: not unlocked yet
   document.querySelectorAll(".tab").forEach(t => t.hidden = t.id !== "tab-" + currentTab);
   if (currentTab === "trade") refreshTrades();
   if (currentTab === "risk") refreshRisk();
@@ -108,10 +109,11 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
 let ogTried = false;
 function renderAll() {
   if (!PROFILE) return;
-  el("whoami").textContent = "👤 " + PROFILE.username + (PROFILE.level ? " · Lv " + PROFILE.level.level : "");
+  el("whoami").innerHTML = (PROFILE.level ? `<span class="lvChip" title="Your level"><small>LV</small><b>${PROFILE.level.level}</b></span>` : "👤 ") + esc(PROFILE.username);
   el("pointsLbl").textContent = "⭐ " + PROFILE.points + " points";
   el("gamePoints").textContent = "⭐ " + PROFILE.points;
   renderPlay(); renderShop(); renderInventory(); renderTrades(); renderRisk(); renderEvent(); renderPlatinum(); renderQuests(); renderLevel();
+  applyLocks();
   if (PROFILE.update3 && typeof renderU3 === "function") renderU3();
   if (!OG_SKINS && !ogTried) { ogTried = true; loadOgSkins().then(d => { if (d && Object.keys(d).length && PROFILE) { renderInventory(); renderQuests(); } }); }
   friendBadge(PROFILE.friendIn || 0, PROFILE.dmUnread || 0);
@@ -124,6 +126,7 @@ function showNotices() {
   el("noticeList").innerHTML = n.map(x => `<div class="notice ${x.big ? "big" : ""}">${esc(x.msg)}</div>`).join("");
   el("noticeModal").style.display = "flex";
 }
+el("unlockClose").onclick = () => { el("unlockModal").style.display = "none"; };
 el("newsClose").onclick = () => { el("newsModal").style.display = "none"; if (PROFILE) PROFILE.whatsNew = false; api("newsSeen").then(setProfile).catch(() => {}); };
 el("noticeClose").onclick = () => { el("noticeModal").style.display = "none"; PROFILE.notices = []; api("noticesSeen").then(setProfile).catch(() => {}); };
 
@@ -227,7 +230,8 @@ let poolData = null;
 async function refreshPool() { try { poolData = await api("poolGet"); renderPool(); } catch (e) {} }
 function renderPool() {
   const d = poolData; if (!d) return;
-  el("poolTotal").textContent = "⭐ " + d.total.toLocaleString();
+  el("poolTotal").textContent = "⭐ " + (d.prize != null ? d.prize : d.total).toLocaleString();
+  el("poolTotalNote").textContent = `the winner gets (${d.total.toLocaleString()} put in + ${(d.bonus || 0).toLocaleString()} bonus)`;
   el("poolPlayers").textContent = d.players.toLocaleString();
   el("poolMine").textContent = "⭐ " + d.mine.toLocaleString();
   el("poolChance").textContent = d.mine ? `you put in · ${(d.chance * 100).toFixed(d.chance < 0.1 ? 1 : 0)}% chance to win` : "you put in";
@@ -326,11 +330,16 @@ setInterval(() => { if (PROFILE && !inGame && !document.hidden && !HUB_OK) refre
 
 // ---------------------------------------------------------------- play
 let chosenMode = "casual";
-document.querySelectorAll(".mode").forEach(m => m.onclick = () => { chosenMode = m.dataset.mode; renderPlay(); });
+document.querySelectorAll(".mode").forEach(m => m.onclick = () => {
+  const key = MODE_LOCK[m.dataset.mode], at = key ? lk(key) : 0;
+  if (at) { toast(`${UNLOCKS[key].name} unlocks at level ${at}`, true); if (typeof sfx === "function") sfx("locked"); return; }
+  chosenMode = m.dataset.mode; renderPlay();
+});
 el("roomCode").value = localStorage.getItem("cc_room") || "";
 el("joinBtn").onclick = joinFromMenu;
 el("roomCode").addEventListener("keydown", e => { if (e.key === "Enter") joinFromMenu(); });
 function renderPlay() {
+  if (MODE_LOCK[chosenMode] && lk(MODE_LOCK[chosenMode])) chosenMode = "competitive";     // new players start on Find a match
   document.querySelectorAll(".mode").forEach(m => m.classList.toggle("active", m.dataset.mode === chosenMode));
   const comp = chosenMode === "competitive", story = chosenMode === "story", grind = chosenMode === "grind";
   el("matchBox").hidden = !comp; el("privateWarn").hidden = !comp;
@@ -432,7 +441,7 @@ function renderLevel() {
       <button type="button" id="levelUpBtn" ${L.ready ? "" : "disabled"}>Level Up · ⭐ ${L.reward}</button></div></div>`;
   el("levelUpBtn").onclick = async () => {
     if (busy) return; busy = true;
-    try { const r = await api("levelUp"); toast(`Level ${r.level}! +${r.reward} points`); playTone(990, 0.3, "triangle", 0.15); setProfile(r.me); }
+    try { const r = await api("levelUp"); toast(`Level ${r.level}! +${r.reward} points`); if (typeof sfx === "function") sfx("levelUp"); else playTone(990, 0.3, "triangle", 0.15); setProfile(r.me); showUnlocked(r.level, r.unlocked); }
     catch (e) { toast(e.message, true); } finally { busy = false; }
   };
 }
@@ -551,17 +560,17 @@ function renderShop() {
   el("abilityPacks").innerHTML = (lucky ? `<div class="warn" style="grid-column:1/-1">🍀 <b>Lucky Event:</b> legendary items are 1.5% more likely!</div>` : "") + Object.entries(ABILITY_PACKS).filter(([, p]) => !p.story || (p.story === 2 ? PROFILE.story2Unlocked : PROFILE.storyUnlocked)).map(([pid, p]) => `
     <div class="pack ${p.story ? "storyPack" : ""}"><div class="packHead">${p.icon} <b>${p.name}</b> ${p.story ? '<span class="tag">boss reward</span>' : ""}</div><div class="muted small">${p.theme}</div>
       <ul>${odds(p.items).map(([id, pct, r]) => `<li>${RULES[id].icon} ${RULES[id].name} ${rarityTag(r)} <span class="muted">${pct}%</span></li>`).join("")}</ul>
-      <button data-buy-ability="${pid}" ${pts < ECON.PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.PACK_COST}</button></div>`).join("") + freePackHtml();
+      ${lk(packKey("ability", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("ability", pid))}</button>` : `<button data-buy-ability="${pid}" ${pts < ECON.PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.PACK_COST}</button>`}</div>`).join("") + freePackHtml();
   const skinOdds = odds(SKIN_ODDS.map(o => [o[0], o[1], o[0]]));
   el("skinPacks").innerHTML = Object.entries(SKIN_PACKS).filter(([, p]) => !p.story || PROFILE.storyUnlocked).map(([pid, p]) => `
     <div class="pack ${p.story ? "storyPack" : ""}"><div class="packHead">${p.icon} <b>${p.name}</b> ${p.story ? '<span class="tag">boss reward</span>' : ""}</div>
       <div class="skinRow">${p.skins.map((sid, i) => `<div class="skinCell"><canvas class="skinprev" data-skin="${sid}" width="46" height="46"></canvas>
         <div class="small">${SKINS[sid].name}</div>${rarityTag(skinOdds[i][2])} <span class="muted small">${skinOdds[i][1]}%</span></div>`).join("")}</div>
-      <button data-buy-skin="${pid}" ${pts < ECON.SKIN_PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.SKIN_PACK_COST}</button></div>`).join("");
+      ${lk(packKey("skin", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("skin", pid))}</button>` : `<button data-buy-skin="${pid}" ${pts < ECON.SKIN_PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.SKIN_PACK_COST}</button>`}</div>`).join("");
   if (PROFILE.update3 && typeof creatorPackHtml === "function") el("skinPacks").innerHTML += creatorPackHtml(pts);
   document.querySelectorAll("[data-buy-creator]").forEach(b => b.onclick = () => buyPack("creator", "creator"));
   document.querySelectorAll("[data-buy-free]").forEach(b => b.onclick = () => buyPack("lbfree", "free"));
-  if (!LB || Date.now() - LB.got > 120000) { if (!lbLoading) { lbLoading = true; loadLeaders().then(() => { lbLoading = false; if (currentTab === "shop") renderShop(); }); } }
+  if (!lk("leaders") && (!LB || Date.now() - LB.got > 120000)) { if (!lbLoading) { lbLoading = true; loadLeaders().then(() => { lbLoading = false; if (currentTab === "shop") renderShop(); }); } }
   document.querySelectorAll("[data-buy-ability]").forEach(b => b.onclick = () => buyPack("ability", b.dataset.buyAbility));
   document.querySelectorAll("[data-buy-skin]").forEach(b => b.onclick = () => buyPack("skin", b.dataset.buySkin));
 }

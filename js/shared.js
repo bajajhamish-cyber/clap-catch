@@ -383,7 +383,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 2, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 4, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.
@@ -447,6 +447,48 @@ function levelReward(L) {
   const d = Math.max(1, Math.floor(+L || 1)) / 5, x = Math.floor(d) > 0 ? Math.floor(d) : Math.ceil(d);
   return 100 * x;
 }
+
+// ---- Unlocking by level (NEW players only: accounts made after this update have lvGate set).
+// Everyone who had an account before keeps everything. Story rewards (Titan / Shadow packs, story skins, Boss Rush,
+// Weekly Shop, Level Maker...) are still unlocked by beating Story levels, not by levels. By level 12 you have it all.
+// The level quests (levelQuests) only ever ask for things you've already unlocked by then.
+const UNLOCKS = {
+  match:     { at: 1,  icon: "🏆", name: "Find a match",          desc: "Competitive games against other players (and bots) for points" },
+  grindE:    { at: 1,  icon: "🤖", name: "Bot Grind: Easy and Medium", desc: "You against 2 bots, for points" },
+  pack_guardian: { at: 1, icon: "🛡️", name: "Guardian Pack",       desc: "Your first ability pack" },
+  skin_classic:  { at: 1, icon: "🎨", name: "Classic skin pack",   desc: "Your first skins" },
+  private:   { at: 2,  icon: "🔑", name: "Private rooms and Casual", desc: "Play with friends using a room code" },
+  friends:   { at: 2,  icon: "👥", name: "Friends",                desc: "Add friends, message them and join their games" },
+  pack_control:  { at: 2, icon: "🎯", name: "Control Pack",        desc: "Forces, Speed Up and the Nuke" },
+  skin_neon:     { at: 2, icon: "🎨", name: "Neon skin pack",      desc: "" },
+  story:     { at: 3,  icon: "📖", name: "Story mode",             desc: "Beat levels for points. The bosses unlock their own packs" },
+  mini:      { at: 3,  icon: "🎮", name: "Daily minigame",         desc: "A different minigame every day" },
+  pack_trickster: { at: 3, icon: "🃏", name: "Trickster Pack",     desc: "Swap, Decoy, Redo and the Fireball" },
+  grindH:    { at: 4,  icon: "🤖", name: "Bot Grind: Hard",        desc: "+20 a win" },
+  leaders:   { at: 4,  icon: "📊", name: "Leaderboards",           desc: "Get on one for a free pack each day" },
+  skin_nature:   { at: 4, icon: "🎨", name: "Nature skin pack",    desc: "" },
+  board:     { at: 5,  icon: "🎟️", name: "The Board",              desc: "Buy slots: 1 wins a limited pack, the rest get packs too" },
+  skin_space:    { at: 5, icon: "🎨", name: "Space skin pack",     desc: "" },
+  trade:     { at: 6,  icon: "🔁", name: "Trading",                desc: "Swap abilities, skins and points with other players" },
+  skin_candy:    { at: 6, icon: "🎨", name: "Candy skin pack",     desc: "" },
+  grindS:    { at: 7,  icon: "🤖", name: "Bot Grind: Super Hard",  desc: "+40 a win" },
+  platinum:  { at: 8,  icon: "💎", name: "Platinum",               desc: "Risk an ability for a 10% chance at its Platinum version" },
+  skin_tech:     { at: 8, icon: "🎨", name: "Tech skin pack",      desc: "" },
+  risk:      { at: 9,  icon: "🎲", name: "High Risk",              desc: "Everyone pays a stake, the winner takes the lot" },
+  limited:   { at: 10, icon: "⏳", name: "Limited packs and events", desc: "Special packs that are only around for a while" },
+  diamond:   { at: 11, icon: "🔷", name: "Diamond",                desc: "Risk a Platinum ability for a 20% chance at Diamond" },
+  pool:      { at: 12, icon: "🏦", name: "Daily Pool",             desc: "Everyone puts points in, one player wins the lot plus 1,000" },
+};
+const UNLOCK_MAX = 12;
+// what level something needs for this player (0 = they can use it). p: their account (or what the website knows about it)
+function lockedAt(p, key) {
+  const u = UNLOCKS[key]; if (!u || !p || !p.lvGate) return 0;
+  const lv = (p.lv && p.lv.level) || (typeof p.level === "object" ? p.level.level : p.level) || 1;
+  return lv >= u.at ? 0 : u.at;
+}
+// the unlock key for an ability / skin pack (null = not level-locked, e.g. story packs)
+function packKey(kind, id) { const k = (kind === "skin" ? "skin_" : "pack_") + id; return UNLOCKS[k] ? k : null; }
+function unlocksAt(level) { return Object.entries(UNLOCKS).filter(([, u]) => u.at === level).map(([key, u]) => Object.assign({ key }, u)); }
 
 // ---- Level Maker (the World 4 reward). A level is a few settings packed into a share code (nothing is stored
 // unless someone publishes it). Both the site and the server use these, and the server always re-checks a code.

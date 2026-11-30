@@ -233,6 +233,20 @@ const TUT_SLIDES = [
     },
   },
   {
+    title: "⭐ Levels",
+    text: "The <b>Level</b> tab has <b>3 quests</b> for your level. Finish them and press <b>Level Up</b> for points. New players start with the basics (<b>Find a match</b>, <b>Bot Grind</b> and the <b>Shop</b>) and <b>unlock more as they level up</b>: Story mode at level 3, and everything by level 12. The Level tab shows what's next.",
+    draw(c, t) {
+      const k = Math.floor(t / 700) % 6;
+      for (let i = 0; i < 5; i++) {
+        const x = 70 + i * 85, on = i < k, cur = i === k;
+        c.fillStyle = on ? "#2e4a2a" : cur ? "#f2c14e" : "#23262a"; c.fillRect(x - 26, 90, 52, 52);
+        tText(c, on ? "✓" : String(i + 1), x, 125, on ? "#9be08a" : cur ? "#1a1408" : "#8d9198", 24);
+        tText(c, ["🏆", "👥", "📖", "📊", "🔁"][i], x, 70, "#fff", 22);
+      }
+      tText(c, ["Find a match", "Friends", "Story mode", "Leaderboards", "Trading"][Math.min(k, 4)] + (k < 5 ? " unlocked!" : ""), 240, 190, "#f2c14e", 15);
+    },
+  },
+  {
     title: "🚀 You're ready!",
     text: "Quick recap: <kbd>Space</kbd> = charge/throw and catch · <kbd>B</kbd> = clap · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> = abilities · fake people out! You can watch this again any time with the 📖 button at the top.",
     draw(c, t) {
