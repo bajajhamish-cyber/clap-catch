@@ -84,33 +84,35 @@ const ABILITY_PACKS = {
   shadow:    { name: "Shadow Pack",    icon: "🌑", theme: "The Captain's sneaky tricks", story: 2,
                items: [["shortFuse", 45, "common"], ["smokescreen", 40, "common"], ["silence", 14, "rare"], ["eclipse", 1, "legendary"]] },
 };
+// Every "2 uses" ability (these Platinum ones and every Diamond one): the 2nd use is ready 2 passes (throws) after the 1st.
+const TWO_USES = "2 uses each round (2 passes apart).";
 // ---- Platinum: risk an ability in the Platinum tab, 10% chance it becomes its better version
 const PLATINUM = {
   fireball: "They can't even clap: clapping at it is OUT too. The only way to survive is to let it land.",
   swap: "Works at any charge, not just under 50%.",
-  doubleForce: "2 uses each round.",
-  antiForce: "2 uses each round.",
-  counterForce: "2 uses each round.",
-  absoluteCounter: "2 uses each round.",
-  ward: "2 uses each round.",
+  doubleForce: TWO_USES,
+  antiForce: TWO_USES,
+  counterForce: TWO_USES,
+  absoluteCounter: "No abilities work for 2 more turns, and everyone else's abilities are DOWNGRADED for the rest of the game (Diamond to Platinum, Platinum to normal).",
+  ward: TWO_USES,
   nuke: "Everyone has 35% less time to clap.",
   brace: "Lasts 6 seconds instead of 3.",
   speedUp: "Their throw is 60% faster instead of 40%.",
-  decoy: "2 uses each round.",
+  decoy: TWO_USES,
   redo: "Also works when you join a game that's already running: use it to jump straight in.",
   mirage: "Lasts 4 turns.",
   wideGrip: "3x catch zone for 3 turns.",
   ghostBall: "Invisible almost the whole way (until it's 3% away).",
-  clone: "2 uses each round.",
+  clone: TWO_USES,
   flash: "Their screens stay white for 2 seconds.",
   quake: "Shakes for 4 seconds.",
   giant: "2x bigger with a 2x catch zone, for 2 turns.",
-  warCry: "2 uses each round.",
+  warCry: TWO_USES,
   bullRush: "Works until their bar is 85% full.",
   stampede: "Neighbours only for 5 turns.",
   blindingLight: "Their throw is 4x slower.",
   angelicScream: "Works until the ball is 80% of the way to you.",
-  fullWipe: "2 uses each round.",
+  fullWipe: TWO_USES,
   neutralise: "Only costs 2 points.",
   heavenlyWrath: "75% chance they're out.",
   hellfire: "The wall lasts 3 turns.",
@@ -119,7 +121,7 @@ const PLATINUM = {
   vengeance: "Works up to 2 turns after you're out.",
   devilsDeal: "20% chance to steal instead of 10%.",
   heavyBall: "Their bar fills 3x slower instead of 2x.",
-  boomerang: "2 uses each round.",
+  boomerang: TWO_USES,
   shockwave: "Stuns them for 3 seconds instead of 1.5.",
   titanThrow: "Flies 55% faster instead of 40%.",
   shortFuse: "Only 3 seconds to throw.",
@@ -127,7 +129,8 @@ const PLATINUM = {
   silence: "Lasts 3 turns.",
   eclipse: "Lasts 5 seconds.",
 };
-const PLAT_TWO_USES = ["boomerang", "doubleForce", "antiForce", "counterForce", "absoluteCounter", "ward", "decoy", "clone", "warCry", "fullWipe"];
+const PLAT_TWO_USES = ["boomerang", "doubleForce", "antiForce", "counterForce", "ward", "decoy", "clone", "warCry", "fullWipe"];
+
 Object.keys(PLATINUM).forEach(id => {
   const b = RULES[id];
   RULES["plat_" + id] = { name: "Platinum " + b.name, type: "ability", platinum: true, base: id, limited: b.limited, icon: b.icon, desc: b.desc + " PLATINUM: " + PLATINUM[id] };
@@ -141,7 +144,6 @@ const DIAMOND_UNIQUE = {
   doubleForce: "They must throw to you the next 3 times instead of 2.",
   antiForce: "Also braces you: fakes can't get you for 3 seconds.",
   counterForce: "The throw you force is also 40% faster.",
-  absoluteCounter: "Also stuns whoever has the ball for 1.5 seconds.",
   ward: "Also lifts any Silence on you and braces you against fakes for 3 seconds.",
   decoy: "Also hides your throw bar (like Smokescreen).",
   clone: "Their bar also fills 2x slower while they decide.",
@@ -151,7 +153,7 @@ const DIAMOND_UNIQUE = {
 };
 const DIAMOND = {};
 Object.keys(PLATINUM).forEach(id => {
-  DIAMOND[id] = PLAT_TWO_USES.includes(id) ? DIAMOND_UNIQUE[id] + " Still 2 uses each round." : PLATINUM[id] + " And 2 uses each round.";
+  DIAMOND[id] = PLAT_TWO_USES.includes(id) ? DIAMOND_UNIQUE[id] + " Still " + TWO_USES : PLATINUM[id] + " And " + TWO_USES;
   const b = RULES[id];
   RULES["dia_" + id] = { name: "Diamond " + b.name, type: "ability", platinum: true, diamond: true, base: id, limited: b.limited, icon: b.icon, desc: b.desc + " DIAMOND: " + DIAMOND[id] };
 });
@@ -242,7 +244,7 @@ const STORY_LEVELS = [
   { world: 4, name: "Overclock", icon: "⚡", title: "Level 39: Overclock",
     text: `Everything at once: <b>7 lanes</b>, up to <b>5 dodgeballs</b>, curve balls, ghosts, bombs, glitches, fakes and deleted lanes, for <b>12 waves</b>. There's always one safe lane. Survive, then catch the normal ball, press <b>T</b> and throw it back.` },
   { world: 4, name: "you", icon: "🤖", title: "Level 40: you",
-    text: `<b>you</b> has become sentient, and it wants to be the one playing. This is the hardest fight in the game: <b>40 waves</b> across <b>7 lanes</b> in <b>4 phases</b>. Glitches and fakes, then flipped controls, then deleted lanes and bombs, then… something goes very wrong. Don't close the game. At the end, catch its normal balls to send them back. Hit it <b>12 times</b> to win! If it gets you, you start again from wave 1.` },
+    text: `<b>you</b> has become sentient, and it wants to be the one playing. This is the hardest fight in the game: <b>40 waves</b> across <b>7 lanes</b> in <b>4 phases</b>. Glitches and fakes, then flipped controls, then deleted lanes and bombs, then… something goes very wrong. Don't close the game. At the end, catch its normal balls to send them back. Hit it <b>12 times</b> to win! The first time it gets you, it catches you and you carry on (<b>1 extra life</b> each try). If it gets you again, you start from wave 1.` },
 ];
 const STORY_W1 = 10, STORY_W2 = 20, STORY_W3 = 30, STORY_W4 = 40, STORY_VERSION = 3;   // 3: the reset also re-locks the story packs
 const STORY_BOTS = { 1: ["easy", "easy", "easy"], 11: ["medium", "hard", "hard"], 21: ["hard", "medium", "medium"] };   // levels that are normal games against bots
@@ -381,7 +383,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 2, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 2, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.

@@ -104,7 +104,7 @@ async function refreshAdmin() {
     el("adminWorld2Btn").textContent = adminCfg.world2 ? "ON" : "OFF";
     el("adminWorld2Btn").style.background = adminCfg.world2 ? "#1f6f3a" : "#555";
     // World 3: only bajajhamish. World 4: only bajajhamish until he's switched it on once, then kythor too
-    el("statsTabBtn").hidden = !owner;
+    el("statsTabBtn").hidden = false;                   // bajajhamish and kythor (the server checks)
     el("adminWorld3Row").hidden = !owner; el("adminWorld4Row").hidden = !(owner || adminCfg.world4Opened);
     el("adminWorld34").hidden = el("adminWorld3Row").hidden && el("adminWorld4Row").hidden;
     const w3 = adminCfg.world3 !== false;
@@ -135,7 +135,7 @@ function adminTab(name) {
   if (name === "main") refreshMiniAdmin();
   if (name === "stats") refreshStats();
 }
-// ---------------------------------------------------------------- owner stats (bajajhamish only: the server checks)
+// ---------------------------------------------------------------- owner stats (bajajhamish and kythor: the server checks)
 async function refreshStats() {
   const box = el("osBody");
   let d; try { d = await api("ownerStats"); } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }

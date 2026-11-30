@@ -63,15 +63,17 @@ function joinMini(key) {
     let settled = false;
     const tok = await token();
     MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]);
+    mgPaused = false;
     const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok));
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.t === "hello") { me.id = m.you; mgApply(m.state); mgJoined = true; mgOpen(); if (!settled) { settled = true; resolve(); } }
       else if (m.t === "state") mgApply(m.state);
-      else if (m.t === "me") { MG_ME = m.me; mgClickerUI(); }
+      else if (m.t === "me") { MG_ME = m.me; if (MG_ME) MG_ME.got = Date.now(); mgClickerUI(); }
       else if (m.t === "ping") mgSend({ t: "pong", s: m.s });
       else if (m.t === "err") toast(m.m, true);
       else if (m.t === "error") { if (!settled) { settled = true; reject(new Error(m.m)); } }
+      else if (m.t === "paused") { mgJoined = false; mgPause(false); }
       else if (m.t === "kicked") { idleShow(0); toast(m.m, true); setTimeout(() => location.reload(), 2500); mgJoined = false; }
       else if (m.t === "idleWarn") idleShow(m.left);
       else if (m.t === "idleOk") idleShow(0);
@@ -79,6 +81,7 @@ function joinMini(key) {
     };
     ws.onclose = () => {
       if (!settled) { settled = true; reject(new Error("Couldn't connect to the game server")); return; }
+      if (mgPaused) return;                      // the Idle Clicker paused on purpose (see mgPause)
       if (mgJoined) { mgJoined = false; toast("Disconnected from the minigame", true); setTimeout(() => location.reload(), 2500); }
     };
     ws.onerror = () => {};
@@ -379,17 +382,25 @@ function drawDuel(c, dt) {
 // ---------------------------------------------------------------- Idle Clicker
 let mgPending = 0, mgFlush = null;
 function mgClick() {
+  if (mgPaused) { mgResume(); return; }
   mgPending++;
   const b = el("clickBtn"); b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
-  if (MG_ME) { MG_ME.sq += MG_ME.click; el("clickSq").textContent = Math.floor(MG_ME.sq).toLocaleString(); }
+  if (MG_ME) { MG_ME.sq += MG_ME.click; el("clickSq").textContent = Math.floor(mgSqNow()).toLocaleString(); }
   if (!mgFlush) mgFlush = setTimeout(() => { mgFlush = null; const n = mgPending; mgPending = 0; if (n) mgSend({ t: "click", n }); }, 200);
 }
 el("clickBtn").onclick = mgClick;
+// your squares right now: the server only sends them when something changes, so the screen counts up the per-second part itself
+function mgSqNow() {
+  const m = MG_ME; if (!m) return 0;
+  const end = m.end ? m.end - (m.at || 0) + (m.got || Date.now()) : Infinity;          // midnight, on this computer's clock
+  return m.sq + (m.auto || 0) * Math.max(0, Math.min(Date.now(), end) - (m.got || Date.now())) / 1000;
+}
 function mgClickerUI() {
   if (!MG || MG.mini !== "clicker") return;
   const m = MG_ME;
   if (m) {
-    el("clickSq").textContent = Math.floor(m.sq).toLocaleString();
+    const sq = mgSqNow();
+    el("clickSq").textContent = Math.floor(sq).toLocaleString();
     el("clickRates").textContent = `${m.click} per click · ${m.auto.toLocaleString()} every second (even while you're away)`;
     el("clickRank").textContent = m.rank ? `You're number ${m.rank}` : "";
     const ks = Object.keys(MINI.CLICK_UPGRADES);
@@ -403,14 +414,45 @@ function mgClickerUI() {
       }
       shown++;
       const maxed = u.max && have >= u.max;
-      return `<button type="button" class="clickUp" data-cu="${k}" ${!maxed && m.sq >= m.costs[k] ? "" : "disabled"}><b>${u.icon} ${u.name}</b> <span class="muted small">(you have ${have}${u.max ? "/" + u.max : ""})</span><br><span class="small">${u.desc}</span><span class="clickCost">${maxed ? "MAX" : "🟦 " + m.costs[k].toLocaleString()}</span></button>`;
+      return `<button type="button" class="clickUp" data-cu="${k}" ${!maxed && sq >= m.costs[k] ? "" : "disabled"}><b>${u.icon} ${u.name}</b> <span class="muted small">(you have ${have}${u.max ? "/" + u.max : ""})</span><br><span class="small">${u.desc}</span><span class="clickCost">${maxed ? "MAX" : "🟦 " + m.costs[k].toLocaleString()}</span></button>`;
     }).join("") + `<div class="muted small">${shown} of ${ks.length} upgrades unlocked</div>`;
     document.querySelectorAll("[data-cu]").forEach(b => b.onclick = () => mgSend({ t: "buy", item: b.dataset.cu }));
   }
+  if (MG.top) el("clickTopNote") && (el("clickTopNote").textContent = "Updates every minute");
   if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";
   el("clickEnds").textContent = MG.state === "over" ? "Today's Idle Clicker is over." : `Most squares at midnight wins ${MINI.CLICK_WIN} points. Ends in ${mgClock(MG.endsAt - mgNow())}. ${MG.count} playing today.`;
 }
-setInterval(() => { if (MG && MG.mini === "clicker" && !el("miniScreen").hidden) mgClickerUI(); }, 1000);
+setInterval(() => { if (MG && MG.mini === "clicker" && !el("miniScreen").hidden && !mgPaused) mgClickerUI(); }, 1000);
+
+// Pausing: the Idle Clicker doesn't need a connection while you're not clicking (your squares keep growing),
+// and every open connection keeps one of the free servers awake. So we let go of it:
+//  - the server pauses you after 3 minutes without a click or buy
+//  - this page pauses you 30 seconds after you switch to another tab, and carries on when you come back
+let mgPaused = false, mgHideTimer = null;
+function mgPause(byTab) {
+  mgPaused = true; mgJoined = false;
+  if (MG_SOCK) { try { MG_SOCK.close(); } catch (e) {} }
+  const m = MG_ME;
+  el("miniOverlayBox").innerHTML = `<h2>⏸️ Paused</h2>
+    <p>${byTab ? "You switched to another tab, so the clicker paused." : "No clicks for a few minutes, so the clicker paused."}</p>
+    <p class="small">Your squares <b>keep growing</b> while you're away${m && m.auto ? ` (${m.auto.toLocaleString()} every second)` : ""}.</p>
+    <p class="muted small">Pausing keeps Clap Catch's free servers from running out.</p>
+    <button type="button" id="mgResume">Keep playing</button>`;
+  el("miniOverlay").hidden = false;
+  el("mgResume").onclick = () => mgResume();
+}
+async function mgResume() {
+  if (!mgPaused || !MG_KEY) return;
+  const b = el("mgResume"); if (b) { b.disabled = true; b.textContent = "Coming back…"; }
+  try { await joinMini(MG_KEY); el("miniOverlay").hidden = true; }
+  catch (e) { toast(e.message, true); if (b) { b.disabled = false; b.textContent = "Keep playing"; } }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!MG || MG.mini !== "clicker" || el("miniScreen").hidden) return;
+  clearTimeout(mgHideTimer);
+  if (document.hidden) { if (!mgPaused) mgHideTimer = setTimeout(() => { if (document.hidden && !mgPaused) mgPause(true); }, +(window.CC_TEST_HIDE_MS || 30000)); }
+  else if (mgPaused && el("mgResume")) mgResume();       // came back: carry on by itself
+});
 
 // ---------------------------------------------------------------- admin: pick tomorrow's minigame
 async function refreshMiniAdmin(d) {

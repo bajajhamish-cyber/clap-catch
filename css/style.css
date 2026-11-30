@@ -567,3 +567,8 @@ body.u3 .announceBtn.active { background: #f2c14e; color: #1b1500; }
 .osTable th, .osTable td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #2a2e38; }
 .osTable th { color: #9aa3b5; font-weight: 600; }
 #osBody h4 { margin: 14px 0 6px; }
+
+/* Daily Pool (Board tab) */
+.poolCard { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.poolNums { display: flex; gap: 28px; flex-wrap: wrap; }
+.poolBig { font-size: 26px; font-weight: 800; color: #ffd54f; }

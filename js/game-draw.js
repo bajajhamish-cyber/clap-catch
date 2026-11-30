@@ -34,7 +34,8 @@ function renderHud() {
   if (!abil.length) a = MODE === "competitive" ? "<div style='color:#8a90a2'>No abilities equipped. Get some in the Shop and equip them in Inventory.</div>" : "<div style='color:#8a90a2'>No abilities in this room yet. Win a round to add some!</div>";
   abil.forEach((id, i) => {
     const R = RULES[id], left = (mine.uses || {})[id] || 0, why = canUse(id);
-    a += `<div class="ab ${why ? "off" : ""}"><kbd>${keyName(abilityKey(i))}</kbd><div><b>${R.icon} ${R.name}</b> <span class="tag">×${left}</span>
+    const down = R.platinum && S && S.down && S.down[me.id] ? `<span class="tag" style="background:#5c2b2b" title="A Platinum Full Counter downgraded your abilities for the rest of this game">⬇️ downgraded</span>` : "";
+    a += `<div class="ab ${why ? "off" : ""}"><kbd>${keyName(abilityKey(i))}</kbd><div><b>${R.icon} ${R.name}</b> <span class="tag">×${left}</span>${down}
           ${why ? `<div class="why">${why}</div>` : `<div class="why" style="color:#7ee787">Ready!</div>`}</div></div>`;
   });
   // stolen abilities that aren't in the room's 3 slots can't happen (stealing only copies room abilities)
@@ -309,6 +310,11 @@ function draw(pos0, t) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 640);
     ctx.font = "bold 16px Nunito, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "rgba(200,190,255,.6)"; ctx.fillText("🌑 ECLIPSE", 480, 30);
   }
+  if (S && S.fullStop && S.turn != null) {         // a Platinum Full Counter is on: nobody can use anything
+    const n = S.fullStop.untilTurn - S.turn + 1;
+    ctx.font = "bold 18px Nunito, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#ff8a80";
+    ctx.fillText(`⛔ PLATINUM FULL COUNTER: no abilities for ${n} more turn${n === 1 ? "" : "s"}`, 480, 82);
+  }
   if (pickMode) { ctx.font = "bold 18px Nunito, system-ui"; ctx.fillStyle = "#c77dff"; ctx.fillText(`${RULES[pickMode].icon} Click ${targetText(pickMode)} (Esc to cancel)`, 480, 56); }
   if (performance.now() < flash.until) { ctx.font = "bold 16px Nunito, system-ui"; ctx.fillStyle = "#ffd54f"; ctx.fillText(flash.msg, 480, 620); }
 
@@ -325,6 +331,7 @@ function draw(pos0, t) {
     ctx.fillStyle = "#fff"; ctx.fillRect(x - 6, y - 8, 20, 20);
     ctx.fillStyle = "#14161c"; ctx.font = "bold 13px Nunito, system-ui"; { const kn = keyName(abilityKey(i)); ctx.font = `bold ${kn.length > 2 ? 9 : 13}px Nunito, system-ui`; ctx.fillText(kn.length > 5 ? kn.slice(0, 5) : kn, x + 4, y + 2); }
     ctx.fillStyle = "#fff"; ctx.font = "bold 12px Nunito, system-ui"; ctx.textAlign = "right"; ctx.fillText("×" + left, x + w - 4, y + h - 9);
+    if (RULES[id].platinum && S && S.down && S.down[me.id]) { ctx.font = "14px Nunito, system-ui"; ctx.fillText("⬇️", x + w - 2, y + 12); }      // downgraded by a Platinum Full Counter
     ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
   });
   ctx.textAlign = "center";

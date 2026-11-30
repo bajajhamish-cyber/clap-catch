@@ -221,7 +221,33 @@ el("friendUser").addEventListener("keydown", e => { if (e.key === "Enter") el("f
 
 // ---------------------------------------------------------------- the 100-slot board
 let boardData = null;
-async function refreshBoard() { try { boardData = await api("boardGet"); renderBoard(); } catch (e) {} }
+async function refreshBoard() { try { boardData = await api("boardGet"); renderBoard(); } catch (e) {} refreshPool(); }
+// ---------------------------------------------------------------- the Daily Pool (under the board)
+let poolData = null;
+async function refreshPool() { try { poolData = await api("poolGet"); renderPool(); } catch (e) {} }
+function renderPool() {
+  const d = poolData; if (!d) return;
+  el("poolTotal").textContent = "⭐ " + d.total.toLocaleString();
+  el("poolPlayers").textContent = d.players.toLocaleString();
+  el("poolMine").textContent = "⭐ " + d.mine.toLocaleString();
+  el("poolChance").textContent = d.mine ? `you put in · ${(d.chance * 100).toFixed(d.chance < 0.1 ? 1 : 0)}% chance to win` : "you put in";
+  const want = Math.max(d.min, Math.floor(+el("poolN").value || 0));
+  el("poolN").min = d.min;
+  el("poolAddBtn").textContent = `Put in ⭐ ${want.toLocaleString()}`;
+  el("poolAddBtn").disabled = (PROFILE.points || 0) < want;
+  el("poolDraw").textContent = d.mine ? `If you don't win, you get ⭐ ${Math.floor(d.mine * d.back).toLocaleString()} back` : "";
+  el("poolTop").innerHTML = d.top.map(x => `<li class="${PROFILE && x.n === PROFILE.username ? "me" : ""}"><span>${esc(x.n)}</span><b>⭐ ${x.a.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet today. Be the first!</li>";
+  const L = d.last, left = timeLeft(d.drawAt - Date.now() - clockSkew);
+  el("poolLast").innerHTML = `Draw in <b>${left}</b>.` + (L ? ` Last pool: 🏆 <b>${esc(L.winner)}</b> won ⭐ ${L.pot.toLocaleString()} (${L.players} player${L.players > 1 ? "s" : ""}).` : "");
+}
+el("poolN").addEventListener("input", renderPool);
+el("poolAddBtn").onclick = async () => {
+  const n = Math.floor(+el("poolN").value || 0);
+  el("poolAddBtn").disabled = true;
+  try { const r = await api("poolAdd", { amount: n }); poolData = r.pool; setProfile(r.me); renderPool(); toast(`🏦 You put ⭐ ${n.toLocaleString()} in the Daily Pool`); }
+  catch (e) { toast(e.message, true); renderPool(); }
+};
+setInterval(() => { if (poolData && !el("tab-board").hidden) renderPool(); }, 1000);
 function renderBoard() {
   const b = boardData; if (!b) return;
   const n = b.slots.length, left = b.size - n, mine = new Set(b.mine);

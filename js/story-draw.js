@@ -55,7 +55,7 @@ function storyWindows() {
   const key = state + ":" + JSON.stringify((S.story && S.story.result) || S.storyResult || null);
   if (key === storyShownState) return;
   storyShownState = key;
-  if (state === "play") { box.style.display = "none"; return; }
+  if (state === "play" || state === "saved") { box.style.display = "none"; return; }     // saved = the World 4 boss's extra life (drawn on the canvas)
   let html = "";
   if (state === "intro") {
     html = `<div class="storyBig">${L.icon}</div><h2>${L.title}</h2><p>${L.text}</p>
@@ -243,10 +243,24 @@ function drawStory(t) {
   });
   // you
   const me2 = players[me.id] || {};
+  const save = st.state === "saved" && st.life && st.life.at ? lifeSave(st, yy) : null;       // falling off, then caught
+  if (save) {
+    c.save(); c.translate(st.you.x, yy + save.dy); c.rotate(save.rot);
+    drawSkin(c, me2.skin || "default", -CUBE / 2, -CUBE / 2, CUBE, me2.color || "#4fc3f7", performance.now());
+    c.lineWidth = 4; c.strokeStyle = "#fff"; c.strokeRect(-CUBE / 2, -CUBE / 2, CUBE, CUBE); c.restore();
+    if (save.catcher > 0) drawCatcher(c, st.you.x, yy + save.dy + CUBE + 6, save.catcher, pnow);
+    if (save.talk) {
+      const text = st.life.line; c.font = "bold 16px monospace"; const w = c.measureText(text).width + 28;
+      const bx = st.you.x + 70 + w / 2, by = yy + save.dy + (save.catcher > 0 ? CUBE : 0);     // to the right, next to whoever's talking
+      c.fillStyle = "#0b0f0b"; c.strokeStyle = "#7fff00"; c.lineWidth = 2; c.beginPath(); c.roundRect(bx - w / 2, by - 30, w, 40, 8); c.fill(); c.stroke();
+      c.fillStyle = "#7fff00"; c.textAlign = "center"; c.fillText(text.slice(0, Math.ceil(text.length * save.talk)), bx, by - 4);
+    }
+  } else {
   c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(st.you.x - CUBE / 2 + 4, yy - CUBE / 2 + 6, CUBE, CUBE);
   drawSkin(c, me2.skin || "default", st.you.x - CUBE / 2, yy - CUBE / 2, CUBE, me2.color || "#4fc3f7", performance.now());
   c.lineWidth = 4; c.strokeStyle = "#fff"; c.strokeRect(st.you.x - CUBE / 2, yy - CUBE / 2, CUBE, CUBE);
   c.font = "bold 14px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#fff"; c.fillText("You", st.you.x, yy + CUBE / 2 + 34);
+  }
   if (performance.now() - storyClapAt < 250) { c.font = "26px Nunito, system-ui"; c.fillText("👏", st.you.x + 34, yy - 28); }
   if (st.holding) {
     c.save(); c.translate(st.you.x + (st.you.side === "R" ? -36 : 36), yy - 6); c.rotate(performance.now() / 300);
@@ -361,7 +375,45 @@ function drawStory(t) {
     }
   }
   c.font = "bold 16px Nunito, system-ui"; c.textAlign = "left"; c.fillStyle = "#ffd54f"; c.fillText(info, 16, 56);
+  if (st.life) {                                  // the World 4 boss: one extra life per try
+    c.font = "bold 14px Nunito, system-ui"; c.fillStyle = st.life.used ? "#888" : "#ff8a80";
+    c.fillText(st.life.used ? "🖤 Extra life used" : "❤️ 1 extra life", 16, 78);
+  }
+  if (st.state === "saved" && st.life) {
+    c.textAlign = "center"; c.font = "bold 30px monospace"; c.fillStyle = Math.floor(performance.now() / 160) % 2 ? "#7fff00" : "#b2ff59";
+    c.fillText("EXTRA LIFE", 480, 130);
+    c.font = "15px Nunito, system-ui"; c.fillStyle = "#cfd3e0"; c.fillText("Get hit again and it's back to wave 1.", 480, 156);
+  }
   c.textAlign = "center"; c.fillStyle = "#cfd3e0"; c.font = "15px Nunito, system-ui"; c.fillText(hint, 480, 625);
+}
+// the World 4 boss's extra life: k goes 0 -> 1 while the server holds the game
+//  0-30% you fall off the line, 30-45% "you" glitches in under you, 45-85% it lifts you back up, then it's gone
+let lifeSeen = 0;
+function lifeSave(st, y0) {
+  const L = st.life, k = Math.max(0, Math.min(1, (now() - L.at) / Math.max(1, L.until - L.at)));
+  if (lifeSeen !== L.at) { lifeSeen = L.at; shake(400, 10); screenFlash(250, "#ff1744"); }
+  const low = Math.max(40, 540 - y0), ease = x => x * x * (3 - 2 * x);
+  let dy, rot, catcher = 0, talk = 0;
+  if (k < 0.3) { const f = k / 0.3; dy = f * f * low; rot = f * 1.3; }
+  else if (k < 0.45) { dy = low; rot = 1.3; catcher = (k - 0.3) / 0.15; }
+  else if (k < 0.85) { const f = ease((k - 0.45) / 0.4); dy = low * (1 - f); rot = 1.3 * (1 - f); catcher = 1; }
+  else { dy = 0; rot = 0; catcher = 1 - (k - 0.85) / 0.15; }
+  if (k >= 0.35) talk = Math.min(1, (k - 0.35) / 0.25);
+  if (catcher >= 1 && lifeSave.caught !== L.at) { lifeSave.caught = L.at; burst(st.you.x, y0 + low + 60, 30, ["#7fff00", "#b2ff59", "#fff"], 200); }
+  return { dy, rot, catcher, talk };
+}
+lifeSave.caught = 0;
+function drawCatcher(c, x, y, a, pnow) {          // a small "you": a dark cube with a green pixel face
+  const s = 54, j = a < 1 ? (Math.random() - 0.5) * 10 * (1 - a) : 0;
+  c.save(); c.globalAlpha = Math.max(0, Math.min(1, a)) * (a < 1 && Math.floor(pnow / 60) % 2 ? 0.5 : 1);
+  c.translate(x + j, y);
+  c.fillStyle = "#0b0f0b"; c.fillRect(-s / 2, -s / 2, s, s);
+  c.strokeStyle = "#7fff00"; c.lineWidth = 3; c.strokeRect(-s / 2, -s / 2, s, s);
+  c.fillStyle = "#7fff00"; c.fillRect(-15, -10, 8, 8); c.fillRect(7, -10, 8, 8);
+  [-12, -6, 0, 6].forEach(px => c.fillRect(px, 8 + (px === -12 || px === 6 ? -3 : 0), 6, 4));
+  c.fillRect(-s / 2 - 14, -s / 2 - 4, 14, 6); c.fillRect(s / 2, -s / 2 - 4, 14, 6);      // little arms, holding you up
+  if (a < 1) for (let i = 0; i < 8; i++) { c.fillStyle = `rgba(127,255,0,${Math.random() * 0.7})`; c.fillRect(-s / 2 + Math.random() * s, -s / 2 + Math.random() * s, 6, 3); }
+  c.restore();
 }
 function ballShape(c, kind, s, b) {
   if (kind === "bomb") {

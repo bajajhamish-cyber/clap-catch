@@ -35,17 +35,37 @@ async function api(op, args) {
 // the free amount runs out and the server stops answering until it resets. This explains
 // that to players instead of showing a confusing error.
 let limitShown = false;
-async function checkLimit() {           // called when something fails: is it the daily limit?
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// asks the server "are you at the daily limit?": "firebase"/"cloudflare" = yes, false = no, null = couldn't tell
+async function askLimit() {
   try {
     const r = await fetch(SERVER + "/health?deep=1", { cache: "no-store" });
     const j = await r.json();
-    if (j.limit) { showLimit(j.limit); return true; }
-    return false;
+    return j.limit || false;
   } catch (e) {
-    // The normal check failed. If the server still answers at all, Cloudflare is blocking it = daily limit.
-    try { await fetch(SERVER + "/health", { mode: "no-cors", cache: "no-store" }); showLimit("cloudflare"); return true; }
+    // no proper answer. If the server still answers at all (no-cors), Cloudflare might be blocking it = daily limit
+    try { await fetch(SERVER + "/health", { mode: "no-cors", cache: "no-store" }); return "maybe"; }
     catch (x) { return false; }      // can't reach anything: the player's internet is down
   }
+}
+async function checkLimit() {           // called when something fails: is it really the daily limit?
+  // A deploy or a blip can make one check fail, so it has to say "limit" 3 times in a row (about 5 seconds) first.
+  let last = null;
+  for (let i = 0; i < 3; i++) {
+    const r = await askLimit();
+    if (!r) return false;
+    if (r === "firebase") { showLimit("firebase"); return true; }
+    last = r;
+    if (i < 2) await wait(2500);
+  }
+  showLimit(last === "maybe" ? "cloudflare" : last);
+  return true;
+}
+// while the resting screen is up: check every minute and go away by itself if the server is fine again
+async function limitRecheck() {
+  if (document.getElementById("limitScreen").hidden) return;
+  const r = await askLimit();
+  if (!r) location.reload();
 }
 function nextReset(kind) {
   const now = Date.now();
@@ -65,5 +85,7 @@ function showLimit(kind) {
   const sameDay = at.toDateString() === new Date().toDateString();
   document.getElementById("limitTime").textContent = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (sameDay ? " today" : " tomorrow");
   box.hidden = false;
-  if (!limitShown) { limitShown = true; clearInterval(showLimit._t); showLimit._t = setInterval(() => { if (Date.now() >= at.getTime()) location.reload(); }, 30000); }
+  if (!limitShown) { limitShown = true; clearInterval(showLimit._t); showLimit._t = setInterval(() => { if (Date.now() >= at.getTime()) location.reload(); else limitRecheck(); }, 60000); }
+  const again = document.getElementById("limitAgain");
+  if (again) again.onclick = async () => { again.disabled = true; again.textContent = "Checking…"; const r = await askLimit(); if (!r) location.reload(); else { again.disabled = false; again.textContent = "Still resting. Check again"; } };
 }
