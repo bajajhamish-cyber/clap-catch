@@ -575,14 +575,12 @@ body.u3 .announceBtn.active { background: #f2c14e; color: #1b1500; }
 
 /* =====================================================================
    Look v4: still flat and solid (no glass, no glow blobs), but with more
-   game to it: the circle from the game behind the logo, buttons you can
+   game to it: buttons you can
    press, a colour for each mode, a level badge and a points chip.
    ===================================================================== */
 body.u3 {
   background-color: #111315;
-  /* the clap circle: a faint dashed ring of "players" behind the logo */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='100' viewBox='0 0 640 100'%3E%3Cellipse cx='320' cy='50' rx='300' ry='40' fill='none' stroke='%23262a30' stroke-width='2.5' stroke-dasharray='12 14'/%3E%3Cg fill='%23292d33'%3E%3Crect x='10' y='40' width='20' height='20' rx='2'/%3E%3Crect x='610' y='40' width='20' height='20' rx='2'/%3E%3Crect x='110' y='4' width='16' height='16' rx='2'/%3E%3Crect x='514' y='80' width='16' height='16' rx='2'/%3E%3C/g%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: center 8px;
+  background-image: none;
 }
 body.u3 .logo { margin: 26px 0 12px; }
 
@@ -690,7 +688,6 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 /* sound on/off */
 #soundBtn { min-width: 44px; }
 @media (max-width: 640px) {
-  body.u3 { background-size: 380px auto; background-position: center 14px; }
   .lvChip { width: 32px; height: 32px; } .lvChip b { font-size: 15px; }
 }
 
