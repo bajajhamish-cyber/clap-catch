@@ -245,18 +245,9 @@ function drawStory(t) {
       } else if (!up) { c.font = "bold 13px Nunito, system-ui"; c.fillStyle = "#2ecc40"; c.fillText("OPEN!", e.x, y - CUBE / 2 - 14); }
     }
   });
-  // the World 4 boss's phase 4 and final attack: every lane a dodgeball is heading for stays marked in red until it lands
-  // (even when the ball itself goes invisible), and the red paths never fade
+  // the World 4 boss's phase 4 and final attack: the red path lines stay, clear and solid, until each ball lands
+  // (even when the ball itself goes invisible)
   const markLanes = !!(st.enemies[0] && st.enemies[0].look === "you" && (st.phase || 0) >= 3 && st.state === "play");
-  if (markLanes) {
-    const pulse = 0.28 + 0.07 * Math.sin(pnow / 110);
-    st.balls.forEach(b => {
-      if (b.by === "you" || b.kind !== "dodge") return;
-      const y = st.you.lanes[b.lane]; if (y == null) return;
-      c.fillStyle = `rgba(255,40,40,${pulse})`; c.fillRect(st.you.x - 70, y - 32, 140, 64);
-      c.strokeStyle = "rgba(255,70,70,.9)"; c.lineWidth = 3; c.strokeRect(st.you.x - 70, y - 32, 140, 64);
-    });
-  }
   // you
   const me2 = players[me.id] || {};
   const save = st.state === "saved" && st.life && st.life.at ? lifeSave(st, yy) : null;       // falling off, then caught
