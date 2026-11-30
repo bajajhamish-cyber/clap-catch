@@ -245,6 +245,18 @@ function drawStory(t) {
       } else if (!up) { c.font = "bold 13px Nunito, system-ui"; c.fillStyle = "#2ecc40"; c.fillText("OPEN!", e.x, y - CUBE / 2 - 14); }
     }
   });
+  // the World 4 boss's phase 4 and final attack: every lane a dodgeball is heading for stays marked in red until it lands
+  // (even when the ball itself goes invisible), and the red paths never fade
+  const markLanes = !!(st.enemies[0] && st.enemies[0].look === "you" && (st.phase || 0) >= 3 && st.state === "play");
+  if (markLanes) {
+    const pulse = 0.28 + 0.07 * Math.sin(pnow / 110);
+    st.balls.forEach(b => {
+      if (b.by === "you" || b.kind !== "dodge") return;
+      const y = st.you.lanes[b.lane]; if (y == null) return;
+      c.fillStyle = `rgba(255,40,40,${pulse})`; c.fillRect(st.you.x - 70, y - 32, 140, 64);
+      c.strokeStyle = "rgba(255,70,70,.9)"; c.lineWidth = 3; c.strokeRect(st.you.x - 70, y - 32, 140, 64);
+    });
+  }
   // you
   const me2 = players[me.id] || {};
   const save = st.state === "saved" && st.life && st.life.at ? lifeSave(st, yy) : null;       // falling off, then caught
@@ -280,8 +292,8 @@ function drawStory(t) {
     if (b.split && pos.bend && !splitSeen[b.id]) { splitSeen[b.id] = 1; burst(pos.bend.x, pos.bend.y, 14, ["#ff8a80", "#fff"], 160); }
     if (b.curve && pos.bend && !b.split && !splitSeen[b.id]) { splitSeen[b.id] = 1; burst(pos.bend.x, pos.bend.y, 8, ["#ce93d8"], 120); }
     // path line (not for a ghost that has gone see-through: you have to remember where it was going)
-    if (!mine && (!b.ghost || p < 0.26)) {
-      c.strokeStyle = b.kind === "dodge" ? "rgba(255,60,60,.15)" : "rgba(255,255,255,.1)"; c.lineWidth = 2; c.beginPath(); c.moveTo(b.fromX, b.fromY);
+    if (!mine && (markLanes || !b.ghost || p < 0.26)) {
+      c.strokeStyle = b.kind === "dodge" ? (markLanes ? "rgba(255,60,60,.55)" : "rgba(255,60,60,.15)") : "rgba(255,255,255,.1)"; c.lineWidth = markLanes ? 3 : 2; c.beginPath(); c.moveTo(b.fromX, b.fromY);
       if (pos.bend) { c.lineTo(pos.bend.x, pos.bend.y); c.lineTo(b.toX, pos.ty); } else c.lineTo(b.toX, pos.ty);
       c.stroke();
     }
