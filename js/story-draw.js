@@ -360,7 +360,8 @@ function drawStory(t) {
   if (inv.on) {
     c.fillStyle = "rgba(156,39,176,.18)"; c.fillRect(0, 0, 960, 640);
     c.fillStyle = "rgba(0,0,0,.6)"; c.fillRect(330, 66, 300, 36);
-    c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#e1bee7"; c.fillText(`⇅ CONTROLS FLIPPED ${Math.max(0, (inv.until - now()) / 1000).toFixed(1)}`, 480, 90);
+    c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#e1bee7"; const paused = inv.pauseUntil && now() < inv.pauseUntil;           // World 4 boss, phase 4: the timer waits a moment first
+    c.fillText(`⇅ CONTROLS FLIPPED ${Math.max(0, (inv.until - Math.max(now(), inv.pauseUntil || 0)) / 1000).toFixed(1)}${paused ? " (paused)" : ""}`, 480, 90);
   } else if (inv.warnAt && inv.warnAt > now()) {
     // boss fights: over the last second before the flip, the screen slowly fades to blue (no flashing), then turns purple like always once it flips
     if (st.type === "boss" && inv.warnAt - now() <= 1000) { const k = 1 - Math.max(0, inv.warnAt - now()) / 1000; c.fillStyle = `rgba(41,121,255,${(0.24 * k).toFixed(3)})`; c.fillRect(0, 0, 960, 640); }
