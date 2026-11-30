@@ -354,6 +354,11 @@ const OG = { USERS: ["dooomm", "kythor", "cookie_clicker", "imsmaat"], GAMES: 50
 const ANN = { TEMP_MS: 10000, TEMP_MAX: 200, TITLE_MAX: 60, LONG_MAX: 1500, MAX_LONG: 5, MIN_MINUTES: 1, MAX_MINUTES: 60 * 24 * 30, GAMES: 50, WINS: 20, COST: 1000 };
 // ---- Boss Rush (rogue-like): beat boss after boss; every level is harder. Needs World 3 beaten.
 const ROGUE = { MAX: 250 };
+// Boss Rush: pay to carry on from the level you died on. Levels 1-5: 100, 6-10: 1,000, 11-20: 1,100, 21-30: 1,200, then +100 every 10 levels
+function rogueContinueCost(level) {
+  const L = Math.max(1, Math.floor(+level || 1));
+  return L <= 5 ? 100 : L <= 10 ? 1000 : 1100 + 100 * Math.floor((L - 11) / 10);
+}
 function rogueReward(level) {             // points for beating a boss: 5 each, every 10th 50, every 100th 1000, level 250 10000 (the biggest one only)
   if (level >= 250 && level % 250 === 0) return 10000;
   if (level % 100 === 0) return 1000;
@@ -383,7 +388,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 4, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 5, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.

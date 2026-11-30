@@ -108,7 +108,7 @@ function customWindows(box) {
 // ---------------------------------------------------------------- Boss Rush windows
 function rogueWindows(box) {
   const st = S.story, best = Math.max((PROFILE && PROFILE.rogueBest) || 0, st.cleared || 0);
-  const key = "rogue:" + st.state + ":" + st.rogue + ":" + JSON.stringify(st.result || null);
+  const key = "rogue:" + st.state + ":" + st.rogue + ":" + JSON.stringify(st.result || null) + ":" + JSON.stringify(st.cont || null);
   if (key === storyShownState) return;
   storyShownState = key;
   let html = "";
@@ -122,15 +122,19 @@ function rogueWindows(box) {
     html = `<div class="storyBig">✔️</div><h2>Level ${st.rogue} cleared</h2>${pts ? `<p class="storyPts">${pts}</p>` : ""}<p class="muted small">Next: level ${st.rogue + 1}…</p>`;
   } else if (st.state === "lost") {
     if (PROFILE) PROFILE.rogueBest = best;
+    const c = st.cont || { cost: 0 }, pts = (PROFILE && PROFILE.points) || 0;
     html = `<div class="storyBig">💀</div><h2>Run over</h2><p>${escHtml(st.reason || "The boss got you.")}</p><p>You cleared <b>${st.cleared || 0}</b> level${st.cleared === 1 ? "" : "s"}. Best: level ${best || 0}.</p>
-      <div class="row" style="justify-content:center"><button type="button" id="rogueAgain">Try again</button><button type="button" class="secondary" id="storyMenu">Back to menu</button></div>`;
+      ${c.cost ? `<div class="contBox"><button type="button" id="rogueCont" ${c.pending || pts < c.cost ? "disabled" : ""}>${c.pending ? "Paying…" : `▶ Carry on from level ${st.rogue} · ⭐ ${c.cost.toLocaleString()}`}</button>
+        <div class="muted small">${c.error ? `<span style="color:#ff8a80">${escHtml(c.error)}</span>` : pts < c.cost ? `You have ⭐ ${pts.toLocaleString()}.` : "Keep your run going: try this level again."}</div></div>` : ""}
+      <div class="row" style="justify-content:center"><button type="button" id="rogueAgain" class="${c.cost ? "secondary" : ""}">Start over</button><button type="button" class="secondary" id="storyMenu">Back to menu</button></div>`;
   } else if (st.state === "done") {
     html = `<div class="storyBig">🏆</div><h2>All 250 levels</h2><p>That was supposed to be impossible.</p>
       <div class="row" style="justify-content:center"><button type="button" id="storyMenu">Back to menu</button></div>`;
   } else { box.style.display = "none"; return; }
   box.querySelector(".box").innerHTML = html;
   box.style.display = "flex";
-  const go = $("storyGo"), again = $("rogueAgain"), menu = $("storyMenu");
+  const go = $("storyGo"), again = $("rogueAgain"), menu = $("storyMenu"), cont = $("rogueCont");
+  if (cont) cont.onclick = () => { cont.disabled = true; cont.textContent = "Paying…"; send({ t: "continue" }); };
   if (go) go.onclick = () => { box.style.display = "none"; send({ t: "go" }); };
   if (menu) menu.onclick = () => { box.style.display = "none"; $("leaveBtn").click(); };
   if (again) again.onclick = () => { box.style.display = "none"; try { sessionStorage.setItem("cc_next_rogue", "1"); } catch (e) {} $("leaveBtn").click(); };

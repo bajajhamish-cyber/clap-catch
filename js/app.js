@@ -491,9 +491,11 @@ function renderPlatinum() {
     return `<div class="platItem"><div class="platTop"><span class="platIcon">${R.icon}</span><div><b>${R.name}</b> ${rarityTag(abilityRarity(id))} <span class="muted small">you have ${ab[id]}</span>
         ${have ? `<div class="small" style="color:#b9f2ff">💎 You own ${have} Platinum</div>` : ""}</div></div>
       <div class="small platBonus"><b style="color:#b9f2ff">💎 Platinum:</b> ${PLATINUM[id]}</div>
-      <button type="button" data-plat="${id}">Risk 1 ${R.name}</button></div>`;
+      <div class="row"><button type="button" data-plat="${id}">Risk 1 ${R.name}</button>
+        <button type="button" class="secondary insureBtn" data-plat-ins="${id}" ${(PROFILE.points || 0) < ECON.PLAT_INSURE ? "disabled" : ""} title="If it doesn't work, you keep your ${esc(R.name)}">🛡️ With insurance · ⭐ ${ECON.PLAT_INSURE.toLocaleString()}</button></div></div>`;
   }).join("") : "<div class='card muted'>You don't have any abilities to risk yet. Get some from the Shop!</div>";
   document.querySelectorAll("[data-plat]").forEach(b => b.onclick = () => riskPlatinum(b.dataset.plat));
+  document.querySelectorAll("[data-plat-ins]").forEach(b => b.onclick = () => riskPlatinum(b.dataset.platIns, true));
   // Diamond: risk a Platinum
   const pids = Object.keys(DIAMOND).filter(id => ab["plat_" + id] > 0);
   el("diaList").innerHTML = pids.length ? pids.map(id => {
@@ -501,42 +503,46 @@ function renderPlatinum() {
     return `<div class="platItem diaItem"><div class="platTop"><span class="platIcon">${R.icon}</span><div><b style="color:#b9f2ff">Platinum ${R.name}</b> <span class="muted small">you have ${ab["plat_" + id]}</span>
         ${have ? `<div class="small" style="color:#7df9ff">🔷 You own ${have} Diamond</div>` : ""}</div></div>
       <div class="small platBonus"><b style="color:#7df9ff">🔷 Diamond:</b> ${DIAMOND[id]}</div>
-      <button type="button" data-dia="${id}">Risk 1 Platinum ${R.name}</button></div>`;
+      <div class="row"><button type="button" data-dia="${id}">Risk 1 Platinum ${R.name}</button>
+        <button type="button" class="secondary insureBtn" data-dia-ins="${id}" ${(PROFILE.points || 0) < ECON.DIA_INSURE ? "disabled" : ""} title="If it doesn't work, it stays Platinum">🛡️ With insurance · ⭐ ${ECON.DIA_INSURE.toLocaleString()}</button></div></div>`;
   }).join("") : "<div class='card muted'>You don't have any Platinum abilities yet. Make one above first!</div>";
   document.querySelectorAll("[data-dia]").forEach(b => b.onclick = () => riskDiamond(b.dataset.dia));
+  document.querySelectorAll("[data-dia-ins]").forEach(b => b.onclick = () => riskDiamond(b.dataset.diaIns, true));
 }
-async function riskDiamond(id) {
+async function riskDiamond(id, insure) {
   const R = RULES[id];
-  if (!confirm(`Risk 1 Platinum ${R.name}?\n\n20%: it becomes Diamond ${R.name}.\n80%: it stops being Platinum (you get a normal ${R.name} back).`)) return;
+  if (!confirm(insure ? `Risk 1 Platinum ${R.name} WITH INSURANCE (⭐ ${ECON.DIA_INSURE.toLocaleString()})?\n\n20%: it becomes Diamond ${R.name}.\n80%: nothing happens, it stays Platinum. The insurance points are spent either way.`
+    : `Risk 1 Platinum ${R.name}?\n\n20%: it becomes Diamond ${R.name}.\n80%: it stops being Platinum (you get a normal ${R.name} back).`)) return;
   if (busy) return; busy = true;
   el("rollModal").style.display = "flex"; el("rollClose").hidden = true;
   el("rollTitle").textContent = `Diamond-ising ${R.name}…`;
   el("rollBox").innerHTML = `<div class="platSpin diaSpin">${R.icon}</div><div id="rollResult"></div>`;
   let r;
-  try { r = await api("diamondRisk", { id }); }
+  try { r = await api("diamondRisk", { id, insure: !!insure }); }
   catch (e) { el("rollModal").style.display = "none"; busy = false; toast(e.message, true); return; }
   setTimeout(() => {
     el("rollBox").querySelector(".platSpin").classList.add(r.win ? "win" : "lose");
     el("rollTitle").innerHTML = r.win ? `<span style="color:#7df9ff">🔷 DIAMOND!</span>` : "It lost its shine…";
-    el("rollResult").innerHTML = r.win ? `<div class="rollName" style="color:#7df9ff">Diamond ${esc(R.name)}</div><div class="small">${DIAMOND[id]}</div>` : `<div class="muted">Your Platinum ${esc(R.name)} is a normal ${esc(R.name)} again.</div>`;
+    el("rollResult").innerHTML = r.win ? `<div class="rollName" style="color:#7df9ff">Diamond ${esc(R.name)}</div><div class="small">${DIAMOND[id]}</div>` : r.insured ? `<div class="muted">🛡️ Insured: your Platinum ${esc(R.name)} is safe.</div>` : `<div class="muted">Your Platinum ${esc(R.name)} is a normal ${esc(R.name)} again.</div>`;
     playTone(r.win ? 1500 : 180, r.win ? 0.7 : 0.5, r.win ? "triangle" : "sawtooth", 0.2);
     el("rollClose").hidden = false; setProfile(r.me); busy = false;
   }, 2600);
 }
-async function riskPlatinum(id) {
+async function riskPlatinum(id, insure) {
   const R = RULES[id], last = (PROFILE.abilities[id] || 0) === 1;
-  if (!confirm(`Risk 1 ${R.name}?\n\n10%: it becomes Platinum ${R.name}.\n90%: it's gone forever.${last ? "\n\nThis is your LAST one." : ""}`)) return;
+  if (!confirm(insure ? `Risk 1 ${R.name} WITH INSURANCE (⭐ ${ECON.PLAT_INSURE.toLocaleString()})?\n\n10%: it becomes Platinum ${R.name}.\n90%: nothing happens, you keep your ${R.name}. The insurance points are spent either way.`
+    : `Risk 1 ${R.name}?\n\n10%: it becomes Platinum ${R.name}.\n90%: it's gone forever.${last ? "\n\nThis is your LAST one." : ""}`)) return;
   if (busy) return; busy = true;
   el("rollModal").style.display = "flex"; el("rollClose").hidden = true;
   el("rollTitle").textContent = `Platinum-ising ${R.name}…`;
   el("rollBox").innerHTML = `<div class="platSpin">${R.icon}</div><div id="rollResult"></div>`;
   let r;
-  try { r = await api("platinumRisk", { id }); }
+  try { r = await api("platinumRisk", { id, insure: !!insure }); }
   catch (e) { el("rollModal").style.display = "none"; busy = false; toast(e.message, true); return; }
   setTimeout(() => {
     el("rollBox").querySelector(".platSpin").classList.add(r.win ? "win" : "lose");
-    el("rollTitle").innerHTML = r.win ? `<span style="color:#b9f2ff">💎 PLATINUM!</span>` : "It shattered…";
-    el("rollResult").innerHTML = r.win ? `<div class="rollName" style="color:#b9f2ff">Platinum ${esc(R.name)}</div><div class="small">${PLATINUM[id]}</div>` : `<div class="muted">Your ${esc(R.name)} is gone. Better luck next time!</div>`;
+    el("rollTitle").innerHTML = r.win ? `<span style="color:#b9f2ff">💎 PLATINUM!</span>` : r.insured ? "Not this time…" : "It shattered…";
+    el("rollResult").innerHTML = r.win ? `<div class="rollName" style="color:#b9f2ff">Platinum ${esc(R.name)}</div><div class="small">${PLATINUM[id]}</div>` : r.insured ? `<div class="muted">🛡️ Insured: you keep your ${esc(R.name)}. Better luck next time!</div>` : `<div class="muted">Your ${esc(R.name)} is gone. Better luck next time!</div>`;
     playTone(r.win ? 1320 : 180, r.win ? 0.6 : 0.5, r.win ? "triangle" : "sawtooth", 0.2);
     el("rollClose").hidden = false; setProfile(r.me); busy = false;
   }, 2600);

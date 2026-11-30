@@ -693,3 +693,8 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
   body.u3 { background-size: 380px auto; background-position: center 14px; }
   .lvChip { width: 32px; height: 32px; } .lvChip b { font-size: 15px; }
 }
+
+/* Boss Rush: pay to carry on */
+.contBox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 6px 0 12px; }
+.contBox button { font-size: 18px; padding: 12px 20px; }
+.insureBtn { font-size: 14px; }
