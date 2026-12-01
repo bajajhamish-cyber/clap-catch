@@ -271,22 +271,29 @@ function mgPos(id, p, dt, speed) {
   }
   if (id === me.id && (mgFix.x || mgFix.y)) { d.x += mgFix.x; d.y += mgFix.y; mgFix = { x: 0, y: 0 }; }     // game over: ease your own cube home too
   // everyone else: the server's spot is a little old by the time you see it, and your own cube is drawn a little
-  // ahead. So carry them on the way they're going (m) by that much time, then ease out any difference.
-  const at = mgAhead(p, MG);
-  if (d.sx !== p.x || d.sy !== p.y || d.sm !== p.m || d.st !== MG._at) {        // a new update: start easing from where they're drawn now
-    if (d.ax != null) { d.ox = d.ax + d.ox - at.x; d.oy = d.ay + d.oy - at.y; } else { d.ox = d.x - at.x; d.oy = d.y - at.y; }
-    d.sx = p.x; d.sy = p.y; d.sm = p.m; d.st = MG._at;
+  // ahead. So carry them on the way they're going (m) by that much time. Rules so nobody ever jumps:
+  //  - only carry them forward once they've been going that way for a moment (a sudden turn isn't guessed wrong by much)
+  //  - a new update never moves anyone on screen: the difference becomes an "offset" that glides away
+  //  - the offset glides at most a bit faster than walking speed, so corrections are a glide, never a teleport
+  const now = performance.now(), sp = mgSpeedOf(MG, p);
+  if (d.sm !== p.m) { d.sm = p.m; d.mAt = now; }
+  const at = mgAhead(p, MG, now - d.mAt);
+  if (d.st !== MG._at) { d.ox = d.x - at.x; d.oy = d.y - at.y; d.st = MG._at; }     // a new update: they stay exactly where they're drawn
+  let off = Math.hypot(d.ox || 0, d.oy || 0);
+  if (off > 320) { d.ox = 0; d.oy = 0; off = 0; }            // really far (a new round, back from the dead): jump
+  if (off > 0.01) {
+    const step = Math.min(off, off * (1 - Math.exp(-dt * 12)) + 0.2, sp * 1.8 * dt);
+    d.ox -= d.ox / off * step; d.oy -= d.oy / off * step;
   }
-  if (Math.hypot(d.ox, d.oy) > 120) { d.ox = 0; d.oy = 0; }         // too far: jump
-  const k = Math.exp(-dt * 12); d.ox *= k; d.oy *= k;
   d.ax = at.x; d.ay = at.y; d.x = at.x + d.ox; d.y = at.y + d.oy;
   return d;
 }
 const mgSpeedOf = (st, p) => st.mini === "tag" ? (p.b ? (p.it ? 282 : 252) : p.it ? 310 : 285) : 290;     // same as the server
-function mgAhead(p, st) {                  // where someone is "now" from your point of view
+function mgAhead(p, st, steady) {          // where someone is "now" from your point of view
   if (p.m == null || p.m === 4 || !p.a || p.l || p.fz || !(st.state === "play" || (st.mini === "ultra" && st.state === "lobby"))) return { x: p.x, y: p.y };
   const mx = Math.floor(p.m / 3) - 1, my = p.m % 3 - 1, l = Math.hypot(mx, my) || 1;
-  const secs = Math.min(0.35, (performance.now() - (st._at || performance.now()) + mgRttNow()) / 1000), v = mgSpeedOf(st, p) * secs, b = mgWalls(st);
+  const want = performance.now() - (st._at || performance.now()) + mgRttNow();
+  const secs = Math.max(0, Math.min(0.25, want / 1000, (steady == null ? 1e9 : steady + 70) / 1000)), v = mgSpeedOf(st, p) * secs, b = mgWalls(st);
   const o = { x: Math.min(b.x1, Math.max(b.x0, p.x + mx / l * v)), y: Math.min(b.y1, Math.max(b.y0, p.y + my / l * v)) };
   const B = st.mini === "ultra" && st.boss;
   if (B) { const dx = o.x - B.x, dy = o.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min && r) { o.x = B.x + dx * min / r; o.y = B.y + dy * min / r; } }
