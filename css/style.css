@@ -727,8 +727,8 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 #wussModal .box { background: #1a1c1f; border: 1px solid #2a2d31; border-radius: 6px; padding: 22px 26px; width: 520px; max-width: 94vw; }
 #wussYes { background: #c62828; }
 .wussBtn { margin-right: 6px; }
-#wussScene { display: none; position: fixed; inset: 0; background: #000; z-index: 60; align-items: center; justify-content: center; flex-direction: column; gap: 10px; }
-#wussCanvas { width: min(96vw, 960px); aspect-ratio: 16 / 9; height: auto; background: #000; }
+#wussScene { display: none; position: fixed; inset: 0; background: #000; z-index: 97; align-items: center; justify-content: center; flex-direction: column; gap: 10px; }
+#wussCanvas { width: min(96vw, 960px, 135vh); aspect-ratio: 3 / 2; height: auto; background: #000; border-radius: 6px; }
 #wussSkipScene { color: #888; }
 
 /* Level Maker editor (v3 layout): tools on top, board + settings panel side by side, timeline under */
