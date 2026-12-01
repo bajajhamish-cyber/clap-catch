@@ -108,7 +108,7 @@ function mkLevel() {
     w: v("mkWaves"), b: v("mkBalls"), k: v("mkNeed"), h: v("mkHp"), m, inv: el("mkInv").checked ? 1 : 0, del: el("mkDel").checked ? 1 : 0 };
 }
 function mkUpdate() {
-  if (mkMode === "build") { arRead(); arDraw(); mkShowCode(); return; }
+  if (mkMode === "build") { arDraw(); mkShowCode(); return; }
   const t = el("mkType").value;
   el("makerModal").querySelectorAll("[data-for]").forEach(x => x.hidden = !x.dataset.for.split(" ").includes(t));
   el("mkWaves").max = t === "boss" ? 40 : 20; el("mkWaves").min = t === "boss" ? 10 : 3;
@@ -147,7 +147,7 @@ el("mkPublish").onclick = async () => {
 
 async function mkLoad() {
   try { mkData = await api("lvlList"); } catch (e) { toast(e.message, true); return; }
-  const liked = new Set(mkData.liked || []), admin = PROFILE && PROFILE.isAdmin;
+  const liked = new Set(mkData.liked || []), admin = PROFILE && PROFILE.isAdmin, picker = admin && (PROFILE.adminRole === "owner" || PROFILE.adminRole === "helper");
   const row = (x, mine) => `<div class="mkRow"><span class="mkName"><b>${esc(x.name)}</b> <span class="muted small">${mine ? "" : `by ${esc(x.by)} · `}${x.type || ""}${mine ? "" : ` · ${x.likes} like${x.likes === 1 ? "" : "s"} · ${x.plays} play${x.plays === 1 ? "" : "s"}`}</span></span>
     <button type="button" data-mkplay="${esc(x.id)}">Play</button>
     ${mine ? "" : `<button type="button" class="secondary" data-mklike="${esc(x.id)}" ${liked.has(x.id) || x.by === PROFILE.username ? "disabled" : ""}>${liked.has(x.id) ? "♥ Liked" : "♥ Like"}</button>`}
@@ -155,8 +155,8 @@ async function mkLoad() {
     ${mine || admin ? `<button type="button" class="secondary" data-mkdel="${esc(x.id)}">Delete</button>` : ""}</div>`;
   const all = {}; [...(mkData.mine || []), ...(mkData.top || []), ...(mkData.newest || [])].forEach(x => all[x.id] = Object.assign({}, all[x.id], x));
   const P = mkData.picks || { owner: [], helper: [] }, role = PROFILE.adminRole === "helper" ? "helper" : "owner";
-  const mySide = admin ? P[role] : [], picked = new Set(mySide.map(x => x.id));
-  const pickBtn = x => admin ? `<button type="button" class="secondary" data-mkpick="${esc(x.id)}" data-on="${picked.has(x.id) ? 0 : 1}">${picked.has(x.id) ? "Unpick" : "⭐ Pick"}</button>` : "";
+  const mySide = picker ? P[role] : [], picked = new Set(mySide.map(x => x.id));
+  const pickBtn = x => picker ? `<button type="button" class="secondary" data-mkpick="${esc(x.id)}" data-on="${picked.has(x.id) ? 0 : 1}">${picked.has(x.id) ? "Unpick" : "⭐ Pick"}</button>` : "";
   const picks = [...P.owner.map(x => Object.assign({ who: "bajajhamish" }, x)), ...P.helper.map(x => Object.assign({ who: "kythor" }, x))];
   picks.forEach(x => all[x.id] = Object.assign({ likes: 0, plays: 0 }, x, all[x.id]));
   el("mkPicks").innerHTML = picks.map(x => row(all[x.id]).replace('<span class="muted small">', `<span class="muted small">${esc(x.who)}'s pick · `).replace("</div>", pickBtn(x) + "</div>")).join("") || "<div class='muted small'>Nothing picked yet.</div>";
@@ -176,11 +176,16 @@ async function mkLoad() {
 }
 
 // ======================================================================
-//  Build your own: place dots, draw the W/S arrows between them, put
-//  enemies anywhere (not on your dots), give them walk paths, shoot
-//  patterns and lines to say. The level is still just a share code.
+//  Build your own: dots you stand on, W/S arrows between them, enemies
+//  anywhere (not on your dots), shapes, and a timeline. Pick a tool, click
+//  the board. The Select tool picks things (and drags them); what you
+//  picked shows its settings in the panel on the right.
 // ======================================================================
-let mkMode = "build", arTool = "dot", arSel = -1, arHot = -1, arPh = 0;
+let mkMode = "build", arTool = "select", arSel = -1, arHot = -1, arPh = 0;
+let arPick = null;            // what's selected: { kind: "level" | "dot" | "enemy" | "shape", i }
+let arEnTab = "set";           // the enemy panel's tab: set | balls | aim | walk
+let arMode = null;             // clicking the board adds: "walk" stops, "aim" pattern dots, "shpath" shape stops
+let arDrag = null;
 let AR = arStarter(), PH = AR.ph[0];          // AR: the whole level, PH: the phase being edited
 function arStarter() {
   return { v: 2, n: "", k: 5, l: 3, sp: 1, i: "",
@@ -189,57 +194,258 @@ function arStarter() {
     say: [[1, 1, "Catch this!"]], fx: [] };
 }
 // open a level in the editor (any format: it's cleaned into phases first)
-function arLoadLevel(data) { AR = JSON.parse(JSON.stringify(arenaClean(data))); arPh = 0; PH = AR.ph[0]; arSel = PH.e.length ? 0 : -1; tlSel = null; }
-function arUsePhase(i) { arPh = Math.max(0, Math.min(AR.ph.length - 1, i)); PH = AR.ph[arPh]; arSel = PH.e.length ? 0 : -1; arHot = -1; arEnemyShow(); }
-const AR_HELP = { dot: "Click anywhere to add a dot you can stand on (up to 16).", arrow: "Click a dot, then the dot W should take you to. S goes back the same way.",
-  start: "Click the dot you start on (it turns green).", enemy: "Click empty space to add an enemy (up to 6), or click one to change it.",
-  path: "Click to add stops to the selected enemy's walk. It walks there and back. It can't walk over your dots.",
-  pattern: "Click dots in the order the selected enemy shoots at them. It repeats the pattern.", erase: "Click a dot, an enemy or a walk stop to remove it." };
+function arLoadLevel(data) { AR = JSON.parse(JSON.stringify(arenaClean(data))); AR.sh = AR.sh || []; AR.shx = AR.shx || []; arPh = 0; PH = AR.ph[0]; arSel = PH.e.length ? 0 : -1; arPick = null; arMode = null; tlSel = null; }
+function arUsePhase(i) { arPh = Math.max(0, Math.min(AR.ph.length - 1, i)); PH = AR.ph[arPh]; arSel = -1; arHot = -1; if (arPick && arPick.kind !== "shape" && arPick.kind !== "level") arPick = null; arSetMode(null); arPanel(); }
+const AR_HELP = {
+  select: "Click a dot, enemy or shape to change it (drag to move it). Right-click an enemy for its menu. Delete key removes what's selected.",
+  dot: "Click to add a dot the player can stand on (up to 16). Each new dot gets an arrow from the last one.",
+  arrow: "Click a dot, then the dot W should take you to. S goes back the same way. Click a dot twice to remove its arrow.",
+  enemy: "Click empty space to add an enemy (up to 6). Enemies can't stand on your dots.",
+  shape: "Click to add a shape (up to 12). Pick triangle, square or circle, its colour and how it moves in the panel.",
+  erase: "Click a dot, enemy, shape or stop to remove it." };
+const BALL_COL = { n: "#ffffff", d: "#e53935", t: "#ff9800", g: "#b39ddb", x: "#80cbc4" };
+const BALL_TIP = { n: "White: clap, then catch it", d: "Red: get off that dot", t: "Trick: looks like it's going to another dot, then turns to the real one",
+  g: "Ghost: red, but vanishes in the middle of its flight", x: "Decoy: small and see-through. It can't hurt you" };
 function arInit() {
   document.querySelectorAll("[data-mkmode]").forEach(b => b.onclick = () => { mkMode = b.dataset.mkmode; document.querySelectorAll("[data-mkmode]").forEach(x => x.classList.toggle("active", x === b)); el("mkBuild").hidden = mkMode !== "build"; el("mkQuick").hidden = mkMode !== "quick"; mkUpdate(); });
-  document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { arTool = b.dataset.tool; arHot = -1; document.querySelectorAll("[data-tool]").forEach(x => x.classList.toggle("active", x === b)); el("arHelp").textContent = AR_HELP[arTool]; arDraw(); });
-  el("arHelp").textContent = AR_HELP.dot;
-  el("arClear").onclick = () => { if (!confirm(`Clear phase ${arPh + 1}?`)) return; Object.assign(PH, { p: [], a: [], st: 0, e: [] }); arSel = -1; arShow(); };
+  document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => arUseTool(b.dataset.tool));
+  el("arHelp").textContent = AR_HELP.select;
+  el("arLevelBtn").onclick = () => { arPick = { kind: "level" }; arSel = -1; arMenuHide(); arPanel(); arDraw(); };
+  el("arShowPaths").onchange = () => arDraw();
+  el("arModeDone").onclick = () => arSetMode(null);
+  el("arClear").onclick = () => { if (!confirm(`Clear phase ${arPh + 1}? (Shapes stay: they're in every phase.)`)) return; Object.assign(PH, { p: [], a: [], st: 0, e: [] }); delete PH.g; arSel = -1; arPick = null; arPanel(); mkUpdate(); };
   tlInit();
-  el("arCanvas").addEventListener("pointerdown", arClick);
+  const cv = el("arCanvas");
+  cv.addEventListener("pointerdown", arDown); cv.addEventListener("pointermove", arMoveDrag); cv.addEventListener("pointerup", arUp); cv.addEventListener("pointercancel", arUp);
+  cv.addEventListener("contextmenu", ev => { ev.preventDefault(); const g = arGrid(ev), ei = arEnemyAt(g); if (ei >= 0) { arPickEnemy(ei); arMenuShow(ev, ei); } });
+  document.addEventListener("keydown", arKeys);
+  arShow();
+}
+function arUseTool(t) {
+  arTool = t; arHot = -1; arSetMode(null); arMenuHide();
+  document.querySelectorAll("[data-tool]").forEach(x => x.classList.toggle("active", x.dataset.tool === t));
+  el("arHelp").textContent = AR_HELP[t]; arDraw();
+}
+// keyboard: V D A E H X tools, Delete removes the selected thing, Esc closes menus
+function arKeys(ev) {
+  if (el("tab-maker").hidden || mkMode !== "build" || el("mkBuild").hidden) return;
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const k = ev.key.toLowerCase(), T = { v: "select", d: "dot", a: "arrow", e: "enemy", h: "shape", x: "erase" };
+  if (ev.key === "Escape") { arMenuHide(); arSetMode(null); return; }
+  if ((ev.key === "Delete" || ev.key === "Backspace") && arPick && arPick.kind !== "level") { ev.preventDefault(); arRemove(arPick); return; }
+  if (T[k] && !ev.ctrlKey && !ev.metaKey && !ev.altKey) arUseTool(T[k]);
+}
+// level -> the screen
+function arShow() {
+  if (!AR.ph) arLoadLevel(AR);
+  AR.sh = AR.sh || []; AR.shx = AR.shx || [];
+  PH = AR.ph[Math.min(arPh, AR.ph.length - 1)];
+  arPanel(); mkUpdate();
+}
+function arRead() {}                     // (the panel writes straight into the level now)
+function arEnemyShow() { arPanel(); }
+// ---------------------------------------------------------------- picking things
+function arPickEnemy(i) { arSel = i; arPick = { kind: "enemy", i }; arPanel(); arDraw(); }
+function arPickDot(i) { arSel = -1; arPick = { kind: "dot", i }; arPanel(); arDraw(); }
+function arPickShape(i) { arSel = -1; arPick = { kind: "shape", i }; arPanel(); arDraw(); }
+function arSetMode(m) {
+  arMode = m;
+  const e = PH.e[arSel], sh = arPick && arPick.kind === "shape" ? AR.sh[arPick.i] : null;
+  el("arMode").hidden = !m;
+  if (m === "walk") el("arModeText").innerHTML = `Click the board to add walk stops for <b>${esc(e ? e.n : "")}</b> (${e ? e.m.length : 0}/${ARENA.WPTS}). It walks there and back.`;
+  if (m === "aim") el("arModeText").innerHTML = `Click dots in the order <b>${esc(e ? e.n : "")}</b> shoots at them (${e ? (e.pt || []).length : 0}/${ARENA.PAT}). It repeats.`;
+  if (m === "shpath") el("arModeText").innerHTML = `Click the board to add stops for the shape (${sh ? (sh.m || []).length : 0}/${ARENA.SH_LEGS}). Set how long each move takes in the panel.`;
+  arDraw();
+}
+// ---------------------------------------------------------------- the right-click menu for enemies
+function arMenuShow(ev, i) {
+  const m = el("arMenu"), wrap = el("arCanvas").parentElement.getBoundingClientRect(), e = PH.e[i];
+  m.innerHTML = `<div class="arMenuHead" style="color:${AR_COLS[i % AR_COLS.length]}">${esc(e.n)}</div>
+    <button type="button" data-arm="balls">● Ball types</button><button type="button" data-arm="aim">◎ Shoot pattern</button>
+    <button type="button" data-arm="walk">⋯ Walk pattern</button><button type="button" data-arm="set">⚙ Settings</button>
+    <button type="button" data-arm="del" class="arMenuDel">✕ Delete</button>`;
+  m.hidden = false;
+  const x = Math.min(wrap.width - 170, ev.clientX - wrap.left + 6), y = Math.min(wrap.height - 190, ev.clientY - wrap.top + 6);
+  m.style.left = Math.max(0, x) + "px"; m.style.top = Math.max(0, y) + "px";
+  m.querySelectorAll("[data-arm]").forEach(b => b.onclick = () => {
+    const a = b.dataset.arm; arMenuHide();
+    if (a === "del") return arRemove({ kind: "enemy", i });
+    arEnTab = a; arPickEnemy(i);
+    if (a === "walk") arSetMode("walk");
+    if (a === "aim") { if (e.a !== "pat") { e.a = "pat"; e.pt = e.pt || []; } arPanel(); arSetMode("aim"); }
+  });
+}
+function arMenuHide() { const m = el("arMenu"); if (m) m.hidden = true; }
+// ---------------------------------------------------------------- the panel on the right
+function arPanel() {
+  const box = el("arPanel"); if (!box) return;
+  const P = arPick;
+  if (P && P.kind === "enemy" && !PH.e[P.i]) arPick = null;
+  if (P && P.kind === "dot" && !PH.p[P.i]) arPick = null;
+  if (P && P.kind === "shape" && !AR.sh[P.i]) arPick = null;
+  if (!arPick) {
+    box.innerHTML = `<div class="arPanHead">Nothing selected</div>
+      <div class="muted small">Pick <b>⬚ Select</b> and click a dot, an enemy or a shape to change it. <b>⚙ Level settings</b> has the name, how to win and the lives.</div>
+      <div class="arStats small">Phase ${arPh + 1}: ${PH.p.length}/${ARENA.DOTS} dots · ${PH.e.length}/${ARENA.ENEMIES} enemies · ${AR.sh.length}/${ARENA.SHAPES} shapes</div>
+      <button type="button" class="secondary" id="arPanLevel">⚙ Level settings</button>`;
+    el("arPanLevel").onclick = () => el("arLevelBtn").click();
+    return;
+  }
+  ({ level: arPanLevel, dot: arPanDot, enemy: arPanEnemy, shape: arPanShape })[arPick.kind](box);
+}
+const arRange = (id, label, min, max, step, val, show) => `<label class="arRow"><span>${label} <b id="${id}V">${show}</b></span><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
+const arCheck = (id, label, on, tip) => `<label class="arChk" ${tip ? `title="${esc(tip)}"` : ""}><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+function arChanged() { mkUpdate(); }
+function arPanLevel(box) {
+  const win = AR.wm === "r" ? "reach" : AR.k ? "catch" : "survive", hasGoal = AR.ph.some(q => q.g != null);
+  box.innerHTML = `<div class="arPanHead">⚙ Level settings</div>
+    <label class="arRow"><span>Name</span><input id="arName" maxlength="24" placeholder="My level" value="${escHtml(AR.n || "")}"></label>
+    <label class="arRow"><span>To win</span><select id="arWin"><option value="catch">Catch white balls</option><option value="survive">Survive to the end</option><option value="reach">Reach the goal dot</option></select></label>
+    <div id="arWinMore"></div>
+    ${arRange("arL", "Lives", 1, 5, 1, AR.l, AR.l)}
+    ${arRange("arSp", "Ball speed", 60, 160, 10, Math.round(AR.sp * 100), "×" + AR.sp.toFixed(1))}
+    <label class="arRow"><span>Intro line</span><input id="arIntro" maxlength="60" placeholder="Welcome to my level!" value="${escHtml(AR.i || "")}"></label>
+    ${arCheck("arEp", "Players can see where enemies walk", AR.ep)}
+    <label class="arRow"><span>Background (phase ${arPh + 1})</span><span class="row"><input id="arBg" type="color" value="${PH.bg || ARENA.BG}"><button type="button" class="ghost small" id="arBgReset">Default</button></span></label>
+    <details class="arMore"><summary>Remix another level</summary>
+      <div class="row"><input id="arLoad" placeholder="Paste a level code (CC4-…)"><button type="button" class="secondary" id="arLoadBtn">Copy into this level</button></div></details>`;
+  el("arWin").value = win;
+  const more = () => {
+    const w = el("arWin").value;
+    el("arWinMore").innerHTML = w === "catch" ? arRange("arK", "White balls to catch before the end", 1, 30, 1, AR.k || 5, AR.k || 5)
+      : w === "reach" ? `<div class="muted small">Select a dot and press <b>Make it the goal</b>. Standing on it wins. ${hasGoal ? "✅ You have a goal dot." : "⚠️ No goal dot yet."}</div>`
+      : `<div class="muted small">Still standing when the timeline ends (${tlEnd()}s) wins.</div>`;
+    if (el("arK")) el("arK").oninput = () => { AR.k = +el("arK").value; el("arKV").textContent = AR.k; arChanged(); };
+  };
+  more();
+  el("arName").oninput = () => { AR.n = el("arName").value.trim(); arChanged(); };
+  el("arWin").onchange = () => { const w = el("arWin").value; AR.wm = w === "reach" ? "r" : undefined; if (w === "catch") AR.k = AR.k || 5; else AR.k = 0; if (w !== "reach") delete AR.wm; more(); arChanged(); };
+  el("arL").oninput = () => { AR.l = +el("arL").value; el("arLV").textContent = AR.l; arChanged(); };
+  el("arSp").oninput = () => { AR.sp = +el("arSp").value / 100; el("arSpV").textContent = "×" + AR.sp.toFixed(1); arChanged(); };
+  el("arIntro").oninput = () => { AR.i = cleanChat(el("arIntro").value); arChanged(); };
+  el("arEp").onchange = () => { if (el("arEp").checked) AR.ep = 1; else delete AR.ep; arChanged(); };
+  el("arBg").oninput = () => { PH.bg = el("arBg").value; arChanged(); };
+  el("arBgReset").onclick = () => { delete PH.bg; el("arBg").value = ARENA.BG; arChanged(); };
   el("arLoadBtn").onclick = () => {        // copy any level code into the level you have open (then Save it as yours)
     const lv = levelFromCode(el("arLoad").value); if (!lv) return toast("That isn't a level code", true);
     if (lv.data.v === 2) { arLoadLevel(lv.data); mkSetMode("build"); arShow(); } else { qkShow(lv.data); mkSetMode("quick"); mkUpdate(); }
     toast("Loaded into this level. Change it, then Save or Play.");
   };
-  arShow();
 }
-// level -> the inputs
-function arShow() {
-  if (!AR.ph) arLoadLevel(AR); PH = AR.ph[Math.min(arPh, AR.ph.length - 1)];
-  el("arName").value = AR.n || ""; el("arWin").value = AR.k ? "catch" : "survive"; el("arK").value = AR.k || 5; el("arL").value = AR.l; el("arSp").value = Math.round(AR.sp * 100); el("arIntro").value = AR.i || "";
-  arEnemyShow(); mkUpdate();
+function arPanDot(box) {
+  const i = arPick.i, d = PH.p[i], out = PH.a[i], inn = PH.a.indexOf(i), reach = AR.wm === "r" || el("arWin") && el("arWin").value === "reach";
+  box.innerHTML = `<div class="arPanHead">● Dot ${i + 1}${i === PH.st ? ` <span class="tag">start</span>` : ""}${PH.g === i ? ` <span class="tag goalTag">goal</span>` : ""}</div>
+    <div class="small muted">W goes to ${out >= 0 ? "dot " + (out + 1) : "nowhere (dead end)"} · S goes to ${inn >= 0 ? "dot " + (inn + 1) : "nowhere"}</div>
+    <div class="row"><button type="button" class="secondary" id="arDotStart" ${i === PH.st ? "disabled" : ""}>⚑ Start here</button>
+      <button type="button" class="secondary" id="arDotGoal" title="For 'Reach the goal dot' levels">${PH.g === i ? "Not the goal" : "★ Make it the goal"}</button></div>
+    ${arCheck("arDotBr", "Brittle: breaks a second after you step on it", d[2], "Still on it when it breaks? You lose a life and drop back.")}
+    <div id="arDotBrMore">${d[2] ? arRange("arDotBrS", "Comes back after", 1, 30, 1, d[2], d[2] + "s") : ""}</div>
+    <button type="button" class="ghost small" id="arDotDel">✕ Delete dot</button>`;
+  el("arDotStart").onclick = () => { PH.st = i; arPanel(); arChanged(); };
+  el("arDotGoal").onclick = () => {
+    if (PH.g === i) delete PH.g; else { PH.g = i; if (AR.wm !== "r") { AR.wm = "r"; AR.k = 0; toast("This level is now 'Reach the goal dot' (change it in Level settings)"); } }
+    arPanel(); arChanged();
+  };
+  el("arDotBr").onchange = () => { if (el("arDotBr").checked) d[2] = 5; else d.length = 2; arPanel(); arChanged(); };
+  if (el("arDotBrS")) el("arDotBrS").oninput = () => { d[2] = +el("arDotBrS").value; el("arDotBrSV").textContent = d[2] + "s"; arChanged(); };
+  el("arDotDel").onclick = () => arRemove({ kind: "dot", i });
 }
-function arEnemyShow() {
-  const e = PH.e[arSel]; el("arEnemyBox").hidden = !e; if (!e) return;
-  el("arEnTitle").textContent = `Enemy ${arSel + 1}`; el("arEnTitle").style.color = AR_COLS[arSel % AR_COLS.length];
-  el("arEnName").value = e.n; el("arEnR").value = e.r; el("arEnWh").value = e.wh; el("arEnA").value = e.a; el("arEnMs").value = e.ms;
+function arPanEnemy(box) {
+  const i = arPick.i, e = PH.e[i], col = AR_COLS[i % AR_COLS.length];
+  const tabs = [["set", "⚙ Settings"], ["balls", "● Balls"], ["aim", "◎ Aim"], ["walk", "⋯ Walk"]];
+  let body = "";
+  if (arEnTab === "set") body = `<label class="arRow"><span>Name</span><input id="arEnName" maxlength="16" value="${escHtml(e.n)}"></label>
+    ${arRange("arEnR", "Shoots every", 500, 6000, 100, e.r, (e.r / 1000).toFixed(1) + "s")}
+    ${arCheck("arEnTtOn", "Set how long its balls take to land", !!e.tt)}
+    <div id="arEnTtMore">${e.tt ? arRange("arEnTt", "Ball travel time", 400, 4000, 100, e.tt, (e.tt / 1000).toFixed(1) + "s") : `<div class="muted small">Off: the further it throws, the longer the ball takes.</div>`}</div>
+    ${e.bt ? `<div class="muted small">Its balls follow the order on the ● Balls tab.</div>` : arRange("arEnWh", "White balls", 0, 100, 10, e.wh, e.wh + "%")}`;
+  if (arEnTab === "balls") body = `<div class="muted small">The balls it throws, in this order, over and over. Empty = random (White balls % in Settings).</div>
+    <div class="arChips">${(e.bt || "").split("").filter(Boolean).map((b, k) => `<button type="button" class="arChip" data-btdel="${k}" title="${BALL_TIP[b]} (click to remove)"><i style="background:${BALL_COL[b]}"></i>${ARENA.BALLS[b]}</button>`).join("") || `<span class="muted small">Random</span>`}</div>
+    <div class="arAdd">${Object.keys(ARENA.BALLS).map(b => `<button type="button" class="secondary small" data-btadd="${b}" title="${BALL_TIP[b]}"><i style="background:${BALL_COL[b]}"></i>+ ${ARENA.BALLS[b]}</button>`).join("")}</div>
+    ${e.bt ? `<button type="button" class="ghost small" id="arBtClear">Clear (back to random)</button>` : ""}`;
+  if (arEnTab === "aim") body = `<label class="arRow"><span>Shoots at</span><select id="arEnA"><option value="you">You (wherever you are)</option><option value="rand">Random dots</option><option value="pat">A set pattern</option></select></label>
+    ${e.a === "pat" ? `<div class="arChips">${(e.pt || []).map((d, k) => `<button type="button" class="arChip" data-ptdel="${k}" title="Click to remove">◎${k + 1} → dot ${d + 1}</button>`).join("") || `<span class="muted small">No dots yet</span>`}</div>
+      <div class="row"><button type="button" class="secondary small" id="arAimPick">${arMode === "aim" ? "Picking dots…" : "Pick dots on the board"}</button>${(e.pt || []).length ? `<button type="button" class="ghost small" id="arAimClear">Clear</button>` : ""}</div>` : ""}`;
+  if (arEnTab === "walk") body = `${arRange("arEnMs", "Walk speed", 0, 8, 0.5, e.ms, e.ms ? e.ms + " squares/s" : "stands still")}
+    <div class="arChips">${e.m.map((q, k) => `<button type="button" class="arChip" data-wdel="${k}" title="Click to remove">Stop ${k + 1}</button>`).join("") || `<span class="muted small">No stops: it stays put</span>`}</div>
+    <div class="row"><button type="button" class="secondary small" id="arWalkPick">${arMode === "walk" ? "Adding stops…" : "Add stops on the board"}</button>${e.m.length ? `<button type="button" class="ghost small" id="arWalkClear">Clear</button>` : ""}</div>
+    <div class="muted small">It walks from where it stands through the stops, then back. It can't walk over your dots, and shapes that block walking make it wait.</div>`;
+  box.innerHTML = `<div class="arPanHead" style="color:${col}">■ ${esc(e.n)} <button type="button" class="ghost small" id="arEnDel" title="Delete this enemy">✕</button></div>
+    <div class="arTabs">${tabs.map(([k, n]) => `<button type="button" data-entab="${k}" class="${arEnTab === k ? "active" : ""}">${n}</button>`).join("")}</div>${body}`;
+  box.querySelectorAll("[data-entab]").forEach(b => b.onclick = () => { arEnTab = b.dataset.entab; if (arMode === "walk" || arMode === "aim") arSetMode(null); arPanel(); });
+  el("arEnDel").onclick = () => arRemove({ kind: "enemy", i });
+  const on = (id, f) => { const x = el(id); if (x) x.oninput = x.onchange = f; };
+  on("arEnName", () => { e.n = cleanChat(el("arEnName").value).slice(0, 16) || `Enemy ${i + 1}`; arChanged(); });
+  on("arEnR", () => { e.r = +el("arEnR").value; el("arEnRV").textContent = (e.r / 1000).toFixed(1) + "s"; arChanged(); });
+  on("arEnTtOn", () => { if (el("arEnTtOn").checked) e.tt = 1200; else delete e.tt; arPanel(); arChanged(); });
+  on("arEnTt", () => { e.tt = +el("arEnTt").value; el("arEnTtV").textContent = (e.tt / 1000).toFixed(1) + "s"; arChanged(); });
+  on("arEnWh", () => { e.wh = +el("arEnWh").value; el("arEnWhV").textContent = e.wh + "%"; arChanged(); });
+  on("arEnMs", () => { e.ms = +el("arEnMs").value; el("arEnMsV").textContent = e.ms ? e.ms + " squares/s" : "stands still"; arChanged(); });
+  if (el("arEnA")) { el("arEnA").value = e.a; el("arEnA").onchange = () => { e.a = el("arEnA").value; if (e.a === "pat") { e.pt = e.pt || []; arPanel(); arSetMode("aim"); } else { arSetMode(null); arPanel(); } arChanged(); }; }
+  box.querySelectorAll("[data-btadd]").forEach(b => b.onclick = () => { if ((e.bt || "").length >= ARENA.BT_MAX) return toast(`${ARENA.BT_MAX} at most`, true); e.bt = (e.bt || "") + b.dataset.btadd; arPanel(); arChanged(); });
+  box.querySelectorAll("[data-btdel]").forEach(b => b.onclick = () => { const k = +b.dataset.btdel; e.bt = e.bt.slice(0, k) + e.bt.slice(k + 1); if (!e.bt) delete e.bt; arPanel(); arChanged(); });
+  if (el("arBtClear")) el("arBtClear").onclick = () => { delete e.bt; arPanel(); arChanged(); };
+  box.querySelectorAll("[data-ptdel]").forEach(b => b.onclick = () => { e.pt.splice(+b.dataset.ptdel, 1); arPanel(); arChanged(); });
+  if (el("arAimPick")) el("arAimPick").onclick = () => { arSetMode(arMode === "aim" ? null : "aim"); arPanel(); };
+  if (el("arAimClear")) el("arAimClear").onclick = () => { e.pt = []; arSetMode("aim"); arPanel(); arChanged(); };
+  box.querySelectorAll("[data-wdel]").forEach(b => b.onclick = () => { e.m.splice(+b.dataset.wdel, 1); arPanel(); arChanged(); });
+  if (el("arWalkPick")) el("arWalkPick").onclick = () => { arSetMode(arMode === "walk" ? null : "walk"); arPanel(); };
+  if (el("arWalkClear")) el("arWalkClear").onclick = () => { e.m = []; arPanel(); arChanged(); };
 }
-// the inputs -> level
-function arRead() {
-  AR.n = el("arName").value.trim(); AR.k = el("arWin").value === "catch" ? +el("arK").value : 0; AR.l = +el("arL").value; AR.sp = +el("arSp").value / 100; AR.i = cleanChat(el("arIntro").value);
-  el("arKL").hidden = el("arWin").value !== "catch";
-  el("arKV").textContent = el("arK").value; el("arLV").textContent = AR.l; el("arSpV").textContent = "×" + AR.sp.toFixed(1);
-  const e = PH.e[arSel];
-  if (e) {
-    e.n = cleanChat(el("arEnName").value).slice(0, 16) || `Enemy ${arSel + 1}`; e.r = +el("arEnR").value; e.wh = +el("arEnWh").value; e.a = el("arEnA").value; e.ms = +el("arEnMs").value;
-    el("arEnRV").textContent = (e.r / 1000).toFixed(1) + "s"; el("arEnWhV").textContent = e.wh + "%"; el("arEnMsV").textContent = e.ms ? e.ms + " squares/s" : "stands still";
-    if (e.a === "pat" && !(e.pt || []).length) el("arHelp").textContent = "Now pick the ◎ Shoot pattern tool and click the dots it should shoot at, in order.";
-  }
+function arPanShape(box) {
+  const i = arPick.i, q = AR.sh[i], legs = q.m || [], turns = q.r || [];
+  box.innerHTML = `<div class="arPanHead">▲ Shape ${i + 1} <button type="button" class="ghost small" id="arShDel" title="Delete this shape">✕</button></div>
+    <div class="arTabs">${Object.entries(ARENA.SH_KINDS).map(([k, n]) => `<button type="button" data-shk="${k}" class="${q.k === k ? "active" : ""}">${k === "t" ? "▲" : k === "s" ? "■" : "●"} ${n}</button>`).join("")}</div>
+    <div class="row"><label class="arRow" style="flex:1"><span>Colour</span><input id="arShC" type="color" value="${q.c}"></label>${arRange("arShZ", "Size", 1, 16, 0.5, q.z, q.z)}</div>
+    ${arRange("arShO", "Solid", 0, 100, 5, q.o, q.o + "%")}
+    <div class="row">${arCheck("arShOl", "Outline", !!q.ol)}${q.ol ? `<input id="arShOlC" type="color" value="${q.ol}" title="Outline colour">` : ""}</div>
+    ${arRange("arShA", "Start angle", -180, 180, 5, q.a || 0, (q.a || 0) + "°")}
+    <div class="arChecks">${arCheck("arShIv", "Starts invisible", q.iv, "Show it later with the Shapes row of the timeline")}${arCheck("arShBb", "Blocks balls", q.bb)}${arCheck("arShBp", "Blocks walking", q.bp, "You and enemies can't go through it")}</div>
+    <div class="arSub">Moves <span class="muted small">(each stop: how long it takes to get there)</span></div>
+    <div class="arList">${legs.map((w, k) => `<div class="row"><span class="small">Stop ${k + 1}</span><input type="number" min="0.2" max="30" step="0.1" value="${w[2]}" data-leg="${k}" class="arNum"> s<button type="button" class="ghost small" data-legdel="${k}">✕</button></div>`).join("") || `<span class="muted small">It stays still.</span>`}</div>
+    <div class="row"><button type="button" class="secondary small" id="arShPath">${arMode === "shpath" ? "Adding stops…" : "Add stops on the board"}</button></div>
+    <div class="arSub">Turns <span class="muted small">(degrees, and how long each takes)</span></div>
+    <div class="arList">${turns.map((w, k) => `<div class="row"><input type="number" min="-1080" max="1080" step="15" value="${w[0]}" data-turnd="${k}" class="arNum">° in <input type="number" min="0.2" max="30" step="0.1" value="${w[1]}" data-turns="${k}" class="arNum"> s<button type="button" class="ghost small" data-turndel="${k}">✕</button></div>`).join("") || `<span class="muted small">It doesn't turn.</span>`}</div>
+    <div class="row"><button type="button" class="secondary small" id="arShTurn">+ Turn</button>${arCheck("arShLp", "Repeat", q.lp, "Moves go there and back, turns keep going round")}</div>
+    <div class="muted small">To change its colour, shape, how solid it is, show/hide it, or switch blocking on and off during the level, click the <b>Shapes</b> row of the timeline.</div>`;
+  const on = (id, f) => { const x = el(id); if (x) x.oninput = x.onchange = f; };
+  box.querySelectorAll("[data-shk]").forEach(b => b.onclick = () => { q.k = b.dataset.shk; arPanel(); arChanged(); });
+  on("arShC", () => { q.c = el("arShC").value; arChanged(); });
+  on("arShZ", () => { q.z = +el("arShZ").value; el("arShZV").textContent = q.z; arChanged(); });
+  on("arShOl", () => { if (el("arShOl").checked) q.ol = "#ffffff"; else delete q.ol; arPanel(); arChanged(); });
+  on("arShOlC", () => { q.ol = el("arShOlC").value; arChanged(); });
+  on("arShO", () => { q.o = +el("arShO").value; el("arShOV").textContent = q.o + "%"; arChanged(); });
+  on("arShA", () => { q.a = +el("arShA").value; el("arShAV").textContent = q.a + "°"; arChanged(); });
+  [["arShIv", "iv"], ["arShBb", "bb"], ["arShBp", "bp"], ["arShLp", "lp"]].forEach(([id, k]) => on(id, () => { if (el(id).checked) q[k] = 1; else delete q[k]; arChanged(); }));
+  box.querySelectorAll("[data-leg]").forEach(x => x.onchange = () => { q.m[+x.dataset.leg][2] = Math.max(0.2, Math.min(30, +x.value || 1)); arChanged(); });
+  box.querySelectorAll("[data-legdel]").forEach(b => b.onclick = () => { q.m.splice(+b.dataset.legdel, 1); if (!q.m.length) delete q.m; arPanel(); arChanged(); });
+  box.querySelectorAll("[data-turnd]").forEach(x => x.onchange = () => { q.r[+x.dataset.turnd][0] = Math.max(-1080, Math.min(1080, Math.round(+x.value || 90))); arChanged(); });
+  box.querySelectorAll("[data-turns]").forEach(x => x.onchange = () => { q.r[+x.dataset.turns][1] = Math.max(0.2, Math.min(30, +x.value || 1)); arChanged(); });
+  box.querySelectorAll("[data-turndel]").forEach(b => b.onclick = () => { q.r.splice(+b.dataset.turndel, 1); if (!q.r.length) delete q.r; arPanel(); arChanged(); });
+  el("arShTurn").onclick = () => { q.r = q.r || []; if (q.r.length >= ARENA.SH_TURNS) return toast(`${ARENA.SH_TURNS} turns at most`, true); q.r.push([90, 1]); arPanel(); arChanged(); };
+  el("arShPath").onclick = () => { arSetMode(arMode === "shpath" ? null : "shpath"); arPanel(); };
+  el("arShDel").onclick = () => arRemove({ kind: "shape", i });
 }
+// ---------------------------------------------------------------- the board
 function arDraw() {
-  const c = el("arCanvas").getContext("2d");
-  arenaBoard(c, PH, { sel: arSel, paths: true, labels: true, hot: arHot });
+  const c = el("arCanvas").getContext("2d"), paths = el("arShowPaths") ? el("arShowPaths").checked : true;
+  const shSel = arPick && arPick.kind === "shape" ? arPick.i : -1;
+  arenaBoard(c, PH, { sel: arSel, paths, labels: true, hot: arHot, level: AR, shapes: "edit", shSel });
+  // the selected dot
+  if (arPick && arPick.kind === "dot" && PH.p[arPick.i]) { const [x, y] = arenaPx(PH.p[arPick.i][0], PH.p[arPick.i][1]); c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.setLineDash([4, 4]); c.beginPath(); c.arc(x, y, 21, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
+  // shape paths (dashed), numbered stops
+  if (paths || shSel >= 0) AR.sh.forEach((q, i) => {
+    if (!q.m || (!paths && i !== shSel)) return;
+    const pts = [[q.x, q.y], ...q.m]; c.setLineDash([2, 6]); c.strokeStyle = i === shSel ? "#ffd54f" : "rgba(255,255,255,.35)"; c.lineWidth = 2; c.beginPath();
+    pts.forEach((p, k) => { const [x, y] = arenaPx(p[0], p[1]); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.setLineDash([]);
+    q.m.forEach((p, k) => { const [x, y] = arenaPx(p[0], p[1]); c.fillStyle = i === shSel ? "#ffd54f" : "rgba(255,255,255,.5)"; c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fill(); c.fillStyle = "#111"; c.font = "bold 10px system-ui"; c.textAlign = "center"; c.fillText(k + 1, x, y + 3.5); });
+  });
   const e = PH.e[arSel];
-  if (e && e.a === "pat") (e.pt || []).forEach((d, k) => { const q = PH.p[d]; if (!q) return; const [x, y] = arenaPx(q[0], q[1]); c.fillStyle = AR_COLS[arSel % AR_COLS.length]; c.font = "bold 12px system-ui"; c.textAlign = "left"; c.fillText("◎" + (k + 1), x + 12 + (k % 3) * 0, y + 16 + Math.floor(k / 3) * 0); });
+  if (e && e.a === "pat") (e.pt || []).forEach((d, k) => { const q = PH.p[d]; if (!q) return; const [x, y] = arenaPx(q[0], q[1]); c.fillStyle = AR_COLS[arSel % AR_COLS.length]; c.font = "bold 12px system-ui"; c.textAlign = "left"; c.fillText("◎" + (k + 1), x + 12 + (k % 3) * 18, y + 16); });
   c.font = "bold 14px Nunito, system-ui"; c.textAlign = "left"; c.fillStyle = "#9aa3b5";
-  c.fillText(`Phase ${arPh + 1}: ${PH.p.length}/${ARENA.DOTS} dots · ${PH.e.length}/${ARENA.ENEMIES} enemies`, 12, 14);
-  el("arPhLabel").textContent = AR.ph.length > 1 ? `Editing phase ${arPh + 1} of ${AR.ph.length}` : "Your level";
+  c.fillText(`Phase ${arPh + 1}: ${PH.p.length}/${ARENA.DOTS} dots · ${PH.e.length}/${ARENA.ENEMIES} enemies · ${AR.sh.length}/${ARENA.SHAPES} shapes`, 12, 14);
+  el("arPhLabel").textContent = AR.ph.length > 1 ? `· Editing phase ${arPh + 1} of ${AR.ph.length}` : "";
   tlDraw();
 }
 function arGrid(ev) {
@@ -249,18 +455,58 @@ function arGrid(ev) {
 const arNear = (a, b, d) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= d;
 function arDotAt(g) { return PH.p.findIndex(d => arNear(d, g, 1.2)); }
 function arEnemyAt(g) { return PH.e.findIndex(e => arNear([e.x, e.y], g, 1.5)); }
+function arShapeAt(g) { for (let i = AR.sh.length - 1; i >= 0; i--) { const o = arenaShapeAt(AR, i, 0); o.v = 1; if (arenaInShape(o, g, 0.6)) return i; } return -1; }
 function arPathOk(e, k, q) {               // can enemy e's walk go through stop q (as stop number k)?
   const pts = [[e.x, e.y], ...e.m]; pts.splice(k + 1, 0, q);
   return PH.p.every(d => pts.every((p, i) => !i || segDist(d, pts[i - 1], p) >= ARENA.CLEAR));
 }
-function arClick(ev) {
-  ev.preventDefault();
+const arDotFree = (g, skip) => !PH.e.some((x, xi) => xi !== skip && [[x.x, x.y], ...x.m].some((p, i, a) => arNear(p, g, ARENA.CLEAR - 0.01) || (i && segDist(g, a[i - 1], p) < ARENA.CLEAR)));
+// remove a dot, an enemy or a shape (and everything that pointed at it)
+function arRemove(P) {
+  if (P.kind === "enemy") { PH.e.splice(P.i, 1); arSel = -1; }
+  if (P.kind === "dot") {
+    const di = P.i, fix = t => t === di ? -1 : t > di ? t - 1 : t;
+    PH.p.splice(di, 1); PH.a.splice(di, 1); PH.a = PH.a.map(fix);
+    PH.st = PH.st === di ? 0 : PH.st > di ? PH.st - 1 : PH.st;
+    if (PH.g != null) { if (PH.g === di) delete PH.g; else if (PH.g > di) PH.g--; }
+    PH.e.forEach(x => { x.pt = (x.pt || []).filter(d => d !== di).map(d => d > di ? d - 1 : d); if (x.a === "pat" && !x.pt.length) x.a = "you"; });
+  }
+  if (P.kind === "shape") { AR.sh.splice(P.i, 1); AR.shx = AR.shx.filter(v => v[1] !== P.i).map(v => v[1] > P.i ? [v[0], v[1] - 1, v[2], v[3]] : v); if (tlSel && tlSel.kind === "shx") { tlSel = null; tlBoxShow(); } }
+  arPick = null; arSetMode(null); arMenuHide(); arPanel(); mkUpdate();
+}
+function arDown(ev) {
+  ev.preventDefault(); arMenuHide();
+  if (ev.button === 2) return;                                    // right-click: the menu (contextmenu)
   const g = arGrid(ev), di = arDotAt(g), ei = arEnemyAt(g), e = PH.e[arSel];
   const say = m => toast(m, true);
+  // adding stops / pattern dots, whatever tool is picked
+  if (arMode === "walk" && e) {
+    if (e.m.length >= ARENA.WPTS) return say(`${ARENA.WPTS} walk stops at most`);
+    if (!arPathOk(e, e.m.length, g)) return say("Enemies can't walk over your dots. Pick another spot.");
+    e.m.push(g); if (!e.ms) e.ms = 3; arSetMode("walk"); arPanel(); return mkUpdate();
+  }
+  if (arMode === "aim" && e) {
+    if (di < 0) return say("Click one of your dots");
+    e.pt = (e.pt || []).concat(di).slice(-ARENA.PAT); e.a = "pat"; arSetMode("aim"); arPanel(); return mkUpdate();
+  }
+  if (arMode === "shpath" && arPick && arPick.kind === "shape") {
+    const q = AR.sh[arPick.i]; q.m = q.m || [];
+    if (q.m.length >= ARENA.SH_LEGS) return say(`${ARENA.SH_LEGS} stops at most`);
+    q.m.push([g[0], g[1], 2]); arSetMode("shpath"); arPanel(); return mkUpdate();
+  }
+  if (arTool === "select") {
+    const si = ei < 0 && di < 0 ? arShapeAt(g) : -1;
+    if (ei >= 0) { arPickEnemy(ei); arDrag = { kind: "enemy", i: ei, g0: g, moved: false, ev }; }
+    else if (di >= 0) { arPickDot(di); arDrag = { kind: "dot", i: di, g0: g, moved: false }; }
+    else if (si >= 0) { arPickShape(si); arDrag = { kind: "shape", i: si, g0: g, moved: false, ox: AR.sh[si].x, oy: AR.sh[si].y }; }
+    else { arPick = null; arSel = -1; arPanel(); arDraw(); }
+    if (arDrag) el("arCanvas").setPointerCapture(ev.pointerId);
+    return;
+  }
   if (arTool === "dot") {
-    if (di >= 0) return;
+    if (di >= 0) return arPickDot(di);
     if (PH.p.length >= ARENA.DOTS) return say(`${ARENA.DOTS} dots at most`);
-    if (PH.e.some(x => [[x.x, x.y], ...x.m].some((p, i, a) => arNear(p, g, ARENA.CLEAR - 0.01) || (i && segDist(g, a[i - 1], p) < ARENA.CLEAR)))) return say("Too close to an enemy or its walk path");
+    if (!arDotFree(g, -1)) return say("Too close to an enemy or its walk path");
     PH.p.push(g); PH.a.push(-1);
     if (PH.p.length > 1 && PH.a[PH.p.length - 2] < 0 && !PH.a.includes(PH.p.length - 1)) PH.a[PH.p.length - 2] = PH.p.length - 1;   // handy: new dots link on from the last one
   }
@@ -271,46 +517,61 @@ function arClick(ev) {
     else { PH.a = PH.a.map(t => t === di ? -1 : t); PH.a[arHot] = di; }       // only one arrow into each dot
     arHot = -1;
   }
-  if (arTool === "start" && di >= 0) PH.st = di;
   if (arTool === "enemy") {
-    if (ei >= 0) arSel = ei;
-    else {
-      if (PH.e.length >= ARENA.ENEMIES) return say(`${ARENA.ENEMIES} enemies at most`);
-      if (PH.p.some(d => arNear(d, g, ARENA.CLEAR - 0.01))) return say("Enemies can't stand on your dots");
-      PH.e.push({ n: `Enemy ${PH.e.length + 1}`, x: g[0], y: g[1], m: [], ms: 3, r: 2000, wh: 40, a: "you", pt: [] }); arSel = PH.e.length - 1;
-    }
-    arEnemyShow();
+    if (ei >= 0) return arPickEnemy(ei);
+    if (PH.e.length >= ARENA.ENEMIES) return say(`${ARENA.ENEMIES} enemies at most`);
+    if (PH.p.some(d => arNear(d, g, ARENA.CLEAR - 0.01))) return say("Enemies can't stand on your dots");
+    PH.e.push({ n: `Enemy ${PH.e.length + 1}`, x: g[0], y: g[1], m: [], ms: 3, r: 2000, wh: 40, a: "you", pt: [] });
+    arEnTab = "set"; arPickEnemy(PH.e.length - 1);
   }
-  if (arTool === "path") {
-    if (!e) return say("Select an enemy first (■ Enemies tool)");
-    if (e.m.length >= ARENA.WPTS) return say(`${ARENA.WPTS} walk stops at most`);
-    if (!arPathOk(e, e.m.length, g)) return say("Enemies can't walk over your dots. Pick another spot.");
-    e.m.push(g); if (!e.ms) { e.ms = 3; arEnemyShow(); }
-  }
-  if (arTool === "pattern") {
-    if (!e) return say("Select an enemy first (■ Enemies tool)");
-    if (di < 0) return;
-    e.pt = (e.pt || []).concat(di).slice(-ARENA.PAT); e.a = "pat"; arEnemyShow();
+  if (arTool === "shape") {
+    const si = arShapeAt(g); if (si >= 0) return arPickShape(si);
+    if (AR.sh.length >= ARENA.SHAPES) return say(`${ARENA.SHAPES} shapes at most`);
+    AR.sh.push({ k: "s", x: g[0], y: g[1], z: 3, c: "#78909c", o: 100 }); arPickShape(AR.sh.length - 1);
   }
   if (arTool === "erase") {
     const wi = PH.e.map((x, i) => [i, x.m.findIndex(p => arNear(p, g, 1))]).find(([, k]) => k >= 0);
-    if (ei >= 0) { PH.e.splice(ei, 1); arSel = Math.min(arSel, PH.e.length - 1); arEnemyShow(); }
+    const si = arShapeAt(g), sw = AR.sh.map((q, i) => [i, (q.m || []).findIndex(p => arNear(p, g, 1))]).find(([, k]) => k >= 0);
+    if (ei >= 0) return arRemove({ kind: "enemy", i: ei });
     else if (wi) PH.e[wi[0]].m.splice(wi[1], 1);
-    else if (di >= 0) {
-      const fix = t => t === di ? -1 : t > di ? t - 1 : t;
-      PH.p.splice(di, 1); PH.a.splice(di, 1); PH.a = PH.a.map(fix);
-      PH.st = PH.st === di ? 0 : PH.st > di ? PH.st - 1 : PH.st;
-      PH.e.forEach(x => { x.pt = (x.pt || []).filter(d => d !== di).map(d => d > di ? d - 1 : d); if (x.a === "pat" && !x.pt.length) x.a = "you"; });
-    }
+    else if (di >= 0) return arRemove({ kind: "dot", i: di });
+    else if (sw) { const q = AR.sh[sw[0]]; q.m.splice(sw[1], 1); if (!q.m.length) delete q.m; }
+    else if (si >= 0) return arRemove({ kind: "shape", i: si });
   }
-  mkUpdate();
+  arPanel(); mkUpdate();
+}
+// dragging with the Select tool
+function arMoveDrag(ev) {
+  if (!arDrag) return;
+  const g = arGrid(ev); if (g[0] === arDrag.g0[0] && g[1] === arDrag.g0[1] && !arDrag.moved) return;
+  arDrag.moved = true;
+  if (arDrag.kind === "enemy") {
+    const e = PH.e[arDrag.i], old = [e.x, e.y]; e.x = g[0]; e.y = g[1];
+    if (PH.p.some(d => arNear(d, g, ARENA.CLEAR - 0.01)) || !e.m.every((p, k) => arPathOk(Object.assign({}, e, { m: e.m.slice(0, k) }), k, p))) { e.x = old[0]; e.y = old[1]; }
+  } else if (arDrag.kind === "dot") {
+    const d = PH.p[arDrag.i];
+    if (arDotFree(g, -1) && PH.p.every((o, k) => k === arDrag.i || !arNear(o, g, 1.4))) { d[0] = g[0]; d[1] = g[1]; }
+  } else if (arDrag.kind === "shape") {
+    const q = AR.sh[arDrag.i], dx = g[0] - arDrag.g0[0], dy = g[1] - arDrag.g0[1];
+    const nx = Math.max(0, Math.min(ARENA.GX, arDrag.ox + dx)), ny = Math.max(0, Math.min(ARENA.GY, arDrag.oy + dy));
+    if (q.m) { const mx = nx - q.x, my = ny - q.y; q.m.forEach(w => { w[0] = Math.max(0, Math.min(ARENA.GX, w[0] + mx)); w[1] = Math.max(0, Math.min(ARENA.GY, w[1] + my)); }); }
+    q.x = nx; q.y = ny;
+  }
+  arDraw();
+}
+function arUp(ev) {
+  if (!arDrag) return;
+  const d = arDrag; arDrag = null;
+  if (d.moved) return mkUpdate();
+  if (d.kind === "enemy") arMenuShow(ev, d.i);          // a click (no drag) on an enemy: its menu
 }
 
 // ======================================================================
 //  The timeline: phases (row 1), speech (row 2), flashes/shakes (row 3).
 //  120 seconds across. Click to add or pick, drag to move.
 // ======================================================================
-const TL = { X0: 70, W: 880, ROW: [[26, 66], [76, 116], [126, 166]] }, TL_SEC = TL.W / ARENA.MAX_SEC;
+const TL = { X0: 70, W: 880, ROW: [[26, 66], [76, 116], [126, 166], [176, 216]], H: 236 }, TL_SEC = TL.W / ARENA.MAX_SEC;
+const SHX_NAMES = { c: "Colour", k: "Shape", o: "Solid %", v: "Visible", bb: "Blocks balls", bp: "Blocks walking" };
 let tlSel = null, tlDrag = null;
 const tlX = sec => TL.X0 + sec * TL_SEC, tlSec = x => Math.max(0, Math.min(ARENA.MAX_SEC, (x - TL.X0) / TL_SEC));
 const tlEnd = () => AR.ph.reduce((t, q) => t + q.d, 0);
@@ -334,8 +595,8 @@ function tlInit() {
     AR.ph.splice(arPh, 1); AR.ph[0].tr = "none"; tlTrim(); arUsePhase(Math.min(arPh, AR.ph.length - 1)); tlSel = null; tlBoxShow(); mkUpdate();
   };
 }
-function tlTrim() { const end = tlEnd(); AR.say = AR.say.filter(l => l[0] < end); AR.fx = AR.fx.filter(f => f[0] < end); }
-function tlPoint(ev) { const r = el("tlCanvas").getBoundingClientRect(); return [(ev.clientX - r.left) * 960 / r.width, (ev.clientY - r.top) * 190 / r.height]; }
+function tlTrim() { const end = tlEnd(); AR.say = AR.say.filter(l => l[0] < end); AR.fx = AR.fx.filter(f => f[0] < end); AR.shx = (AR.shx || []).filter(v => v[0] < end); }
+function tlPoint(ev) { const r = el("tlCanvas").getBoundingClientRect(); return [(ev.clientX - r.left) * 960 / r.width, (ev.clientY - r.top) * TL.H / r.height]; }
 function tlRowAt(y) { return TL.ROW.findIndex(([a, b]) => y >= a - 4 && y <= b + 4); }
 function tlDown(ev) {
   ev.preventDefault();
@@ -367,6 +628,15 @@ function tlDown(ev) {
     if (!tlFxFits(f, -1)) return toast("Effects can't overlap (and flashes need a third of a second between them)", true);
     AR.fx.push(f); AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; tlBoxShow(); mkUpdate();
   }
+  if (row === 3) {                      // shape changes: for the selected shape
+    const hit = AR.shx.findIndex(v => Math.abs(x - tlX(v[0])) <= 7);
+    if (hit >= 0) { tlSel = { kind: "shx", i: hit }; tlDrag = { kind: "shx", i: hit, dx: x - tlX(AR.shx[hit][0]) }; tlBoxShow(); return tlDraw(); }
+    if (!(arPick && arPick.kind === "shape")) return toast("Select a shape first (⬚ Select, then click a shape)", true);
+    if (sec >= end) return toast("That's after the end of the level", true);
+    if (AR.shx.length >= ARENA.SHX) return toast(`${ARENA.SHX} shape changes at most`, true);
+    const t = Math.round(sec * 2) / 2, now = arenaShapeAt(AR, arPick.i, t), v = [t, arPick.i, "v", now.v ? 0 : 1];
+    AR.shx.push(v); AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", i: AR.shx.indexOf(v) }; tlBoxShow(); mkUpdate();
+  }
 }
 function tlMove(ev) {
   if (!tlDrag) return;
@@ -379,6 +649,8 @@ function tlMove(ev) {
   } else if (tlDrag.kind === "fx") {
     const f = AR.fx[tlDrag.i], t = Math.max(0, Math.min(tlEnd() - f[2] / 1000, Math.round(tlSec(x - tlDrag.dx) * 10) / 10));
     if (tlFxFits([t, f[1], f[2]], tlDrag.i)) f[0] = t;                   // never onto another effect
+  } else if (tlDrag.kind === "shx") {
+    AR.shx[tlDrag.i][0] = Math.max(0, Math.min(tlEnd() - 0.5, Math.round(tlSec(x - tlDrag.dx) * 2) / 2));
   }
   tlDraw();
 }
@@ -387,6 +659,7 @@ function tlUp() {
   if (tlDrag.kind === "edge") { tlTrim(); }
   if (tlDrag.kind === "say") { const l = AR.say[tlDrag.i]; AR.say.sort((a, b) => a[0] - b[0]); tlSel = { kind: "say", i: AR.say.indexOf(l) }; }
   if (tlDrag.kind === "fx") { const f = AR.fx[tlDrag.i]; AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; }
+  if (tlDrag.kind === "shx") { const v = AR.shx[tlDrag.i]; AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", i: AR.shx.indexOf(v) }; }
   tlDrag = null; tlBoxShow(); mkUpdate();
 }
 // does effect f fit (no overlap, flashes a third of a second apart), ignoring effect number skip?
@@ -397,11 +670,11 @@ function tlFxFits(f, skip) {
 function tlDraw() {
   const cv = el("tlCanvas"); if (!cv || !AR.ph) return;
   const c = cv.getContext("2d"), end = tlEnd(), st = tlStarts();
-  c.clearRect(0, 0, 960, 190);
+  c.clearRect(0, 0, 960, TL.H);
   c.font = "bold 12px Nunito, system-ui"; c.textAlign = "left"; c.fillStyle = "#9aa3b5";
-  ["Phases", "Speech", "Effects"].forEach((n, i) => c.fillText(n, 8, TL.ROW[i][0] + 24));
-  for (let s = 0; s <= ARENA.MAX_SEC; s += 10) { c.fillStyle = "#596075"; c.textAlign = "center"; c.fillText(s + "s", tlX(s), 14); c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(tlX(s), 20, 1, 150); }
-  c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(tlX(end), 20, tlX(ARENA.MAX_SEC) - tlX(end), 150);      // after the end
+  ["Phases", "Speech", "Effects", "Shapes"].forEach((n, i) => c.fillText(n, 8, TL.ROW[i][0] + 24));
+  for (let s = 0; s <= ARENA.MAX_SEC; s += 10) { c.fillStyle = "#596075"; c.textAlign = "center"; c.fillText(s + "s", tlX(s), 14); c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(tlX(s), 20, 1, 200); }
+  c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(tlX(end), 20, tlX(ARENA.MAX_SEC) - tlX(end), 200);      // after the end
   AR.ph.forEach((q, i) => {
     const x0 = tlX(st[i]), x1 = tlX(st[i] + q.d), [y0, y1] = TL.ROW[0];
     c.fillStyle = ["#3949ab", "#00897b", "#8e24aa"][i]; c.globalAlpha = i === arPh ? 1 : 0.55; c.beginPath(); c.roundRect(x0 + 1, y0, x1 - x0 - 2, y1 - y0, 6); c.fill(); c.globalAlpha = 1;
@@ -411,7 +684,7 @@ function tlDraw() {
     if (i > 0) { c.font = "11px Nunito, system-ui"; c.fillText(TR_NAMES[q.tr] || "", x0 + 8, y0 + 33); }
     c.fillStyle = "#fff"; c.fillRect(x1 - 3, y0 + 8, 2, y1 - y0 - 16);                          // drag handle
   });
-  c.fillStyle = "#ffd54f"; c.fillRect(tlX(end) - 1, 20, 3, 150); c.textAlign = "center"; c.font = "bold 11px Nunito, system-ui"; c.fillText(`END ${end}s`, Math.min(tlX(end), 930), 186);
+  c.fillStyle = "#ffd54f"; c.fillRect(tlX(end) - 1, 20, 3, 200); c.textAlign = "center"; c.font = "bold 11px Nunito, system-ui"; c.fillText(`END ${end}s`, Math.min(tlX(end), 930), 232);
   AR.say.forEach((l, i) => {
     const x = tlX(l[0]), [y0] = TL.ROW[1], sel = tlSel && tlSel.kind === "say" && tlSel.i === i;
     c.fillStyle = sel ? "#ffd54f" : "#fff"; c.fillRect(x - 1, y0 + 2, 3, 36);                                  // the pin: when it's said
@@ -424,7 +697,16 @@ function tlDraw() {
     if (sel) { c.strokeStyle = "#ffd54f"; c.lineWidth = 2; c.strokeRect(x0, y0 + 4, x1 - x0, y1 - y0 - 8); }
     c.fillStyle = f[1] === "f" && f[4] > "#999999" ? "#111" : "#fff"; c.font = "bold 11px Nunito, system-ui"; c.textAlign = "left"; c.fillText(f[1] === "f" ? "⚡" : "≋", x0 + 2, y0 + 25);
   });
-  el("tlInfo").textContent = `${AR.ph.length}/${ARENA.PHASES} phases · ends at ${end}s (120s at most) · ${AR.say.length} lines · ${AR.fx.length} effects`;
+  const shSel = arPick && arPick.kind === "shape" ? arPick.i : -1;
+  (AR.shx || []).forEach((v, i) => {               // shape changes: a diamond in that shape's colour
+    const x = tlX(v[0]), [y0, y1] = TL.ROW[3], y = (y0 + y1) / 2, sel = tlSel && tlSel.kind === "shx" && tlSel.i === i, q = AR.sh[v[1]];
+    c.globalAlpha = shSel < 0 || v[1] === shSel || sel ? 1 : 0.35;
+    c.fillStyle = q ? q.c : "#999"; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y); c.lineTo(x, y + 9); c.lineTo(x - 7, y); c.closePath(); c.fill();
+    c.strokeStyle = sel ? "#ffd54f" : "#fff"; c.lineWidth = sel ? 2.5 : 1; c.stroke();
+    c.fillStyle = "#cfd3dc"; c.font = "10px Nunito, system-ui"; c.textAlign = "left"; c.fillText(`${v[1] + 1}:${SHX_NAMES[v[2]]}`, x + 9, y + 14); c.globalAlpha = 1;
+  });
+  if (shSel < 0 && !(AR.shx || []).length) { const [y0] = TL.ROW[3]; c.fillStyle = "#596075"; c.font = "11px Nunito, system-ui"; c.textAlign = "left"; c.fillText("Select a shape, then click here to change it at that second", TL.X0 + 8, y0 + 24); }
+  el("tlInfo").textContent = `${AR.ph.length}/${ARENA.PHASES} phases · ends at ${end}s (120s at most) · ${AR.say.length} lines · ${AR.fx.length} effects · ${(AR.shx || []).length} shape changes`;
   el("tlDelPhase").hidden = AR.ph.length < 2; el("tlAddPhase").disabled = AR.ph.length >= ARENA.PHASES;
 }
 // the settings box under the timeline, for whatever is picked
@@ -465,6 +747,22 @@ function tlBoxShow() {
     if (el("tlFxC")) el("tlFxC").oninput = () => { f[4] = el("tlFxC").value; mkUpdate(); };
     el("tlFxTry").onclick = () => tlPreview(f);
     el("tlFxDel").onclick = () => { AR.fx.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
+  } else if (tlSel.kind === "shx") {
+    const v = AR.shx[tlSel.i]; if (!v) { box.hidden = true; return; }
+    const val = v[2] === "c" ? `<input id="tlShxV" type="color" value="${v[3]}">`
+      : v[2] === "k" ? `<select id="tlShxV">${Object.entries(ARENA.SH_KINDS).map(([k, n]) => `<option value="${k}" ${v[3] === k ? "selected" : ""}>${n}</option>`).join("")}</select>`
+      : v[2] === "o" ? `<input id="tlShxV" type="range" min="0" max="100" step="5" value="${v[3]}"> <b id="tlShxVV">${v[3]}%</b>`
+      : v[2] === "v" ? `<select id="tlShxV"><option value="1" ${v[3] ? "selected" : ""}>Show</option><option value="0" ${v[3] ? "" : "selected"}>Hide</option></select>`
+      : `<select id="tlShxV"><option value="1" ${v[3] ? "selected" : ""}>On</option><option value="0" ${v[3] ? "" : "selected"}>Off</option></select>`;
+    box.innerHTML = `<div class="row"><b>At ${v[0]}s</b> <label>Shape <select id="tlShxI">${AR.sh.map((q, i) => `<option value="${i}" ${v[1] === i ? "selected" : ""}>Shape ${i + 1}</option>`).join("")}</select></label>
+      <label>Change <select id="tlShxK">${Object.entries(SHX_NAMES).map(([k, n]) => `<option value="${k}" ${v[2] === k ? "selected" : ""}>${n}</option>`).join("")}</select></label> to ${val}
+      <button type="button" class="secondary" id="tlShxDel">Delete</button></div>`;
+    const cur = arenaShapeAt(AR, v[1], v[0]) || {};
+    const defaults = { c: AR.sh[v[1]] ? AR.sh[v[1]].c : "#ffffff", k: "c", o: 50, v: cur.v ? 0 : 1, bb: cur.bb ? 0 : 1, bp: cur.bp ? 0 : 1 };
+    el("tlShxI").onchange = () => { v[1] = +el("tlShxI").value; mkUpdate(); };
+    el("tlShxK").onchange = () => { v[2] = el("tlShxK").value; v[3] = defaults[v[2]]; tlBoxShow(); mkUpdate(); };
+    el("tlShxV").oninput = el("tlShxV").onchange = () => { const x = el("tlShxV").value; v[3] = ["o", "v", "bb", "bp"].includes(v[2]) ? +x : x; if (el("tlShxVV")) el("tlShxVV").textContent = x + "%"; mkUpdate(); };
+    el("tlShxDel").onclick = () => { AR.shx.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
   }
 }
 // show an effect on the editor's board for a moment
@@ -479,4 +777,36 @@ function tlPreview(f) {
     requestAnimationFrame(step);
   };
   step();
+}
+
+// ======================================================================
+//  The Play tab's "Made by players" card: the 5 most liked levels, the 5
+//  newest and the admin's picks. Loaded when you open the Play tab (the
+//  server keeps it in memory, so this costs no database reads).
+// ======================================================================
+let lvFeed = null, lvFeedAt = 0, lvFeedTab = "top";
+async function loadLvlFeed() {
+  if (!PROFILE || !PROFILE.update3 || !PROFILE.world4) { el("lvFeedCard").hidden = true; return; }
+  if (Date.now() - lvFeedAt < 20000 && lvFeed) return renderLvlFeed();          // clicking the tab again and again: no new request
+  lvFeedAt = Date.now();
+  try { lvFeed = await api("lvlFeed"); } catch (e) { if (!lvFeed) { el("lvFeedCard").hidden = true; return; } }
+  renderLvlFeed();
+}
+function renderLvlFeed() {
+  const box = el("lvFeedCard"), f = lvFeed; if (!f) return;
+  const open = PROFILE.story4Unlocked, lists = { top: f.top, newest: f.newest, picks: f.picks };
+  const tabs = [["top", "❤️ Most liked"], ["newest", "🆕 Newest"], ["picks", "⭐ Admin's picks"]];
+  const L = lists[lvFeedTab] || [];
+  box.hidden = false;
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><div><h3 style="margin:0">🛠️ Made by players</h3>
+      <div class="muted small">${open ? "Levels built in the Level Maker. Make your own in the Level Maker tab." : "Beat World 4 (or skip level 40) to play these and make your own."}</div></div>
+      <div class="arTabs lvFeedTabs">${tabs.map(([k, n]) => `<button type="button" data-lvft="${k}" class="${k === lvFeedTab ? "active" : ""}">${n}</button>`).join("")}</div></div>
+    <div class="lvFeedList">${L.length ? L.map((x, i) => `<div class="lvFeedRow"><span class="lvFeedN">${i + 1}</span><div class="lvFeedName"><b>${esc(x.name)}</b>
+        <div class="muted small">by ${esc(x.by)}${x.who ? ` · ${esc(x.who)}'s pick` : ""} · ♥ ${x.likes} · ▶ ${x.plays}</div></div>
+        <button type="button" data-lvfplay="${esc(x.id)}" ${open ? "" : "disabled"}>${open ? "Play" : "🔒"}</button></div>`).join("")
+      : `<div class="muted small">${lvFeedTab === "picks" ? "No picks yet." : "No levels yet. Be the first!"}</div>`}</div>`;
+  box.querySelectorAll("[data-lvft]").forEach(b => b.onclick = () => { lvFeedTab = b.dataset.lvft; renderLvlFeed(); });
+  box.querySelectorAll("[data-lvfplay]").forEach(b => b.onclick = async () => {
+    try { const r = await api("lvlGet", { id: b.dataset.lvfplay }); playLevelCode(r.code, b.dataset.lvfplay); } catch (e) { toast(e.message, true); }
+  });
 }

@@ -67,7 +67,7 @@ function joinMini(key) {
   return new Promise(async (resolve, reject) => {
     let settled = false;
     const tok = await token();
-    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]);
+    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 };
     mgPaused = false;
     const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok));
     ws.onmessage = ev => {
@@ -95,11 +95,12 @@ function joinMini(key) {
 function mgSend(o) { if (MG_SOCK && MG_SOCK.readyState === 1) MG_SOCK.send(JSON.stringify(o)); }
 function mgApply(st) {
   MG = st;
+  mgCheckMe(st);
   mgOffsets.push(st.now - Date.now()); if (mgOffsets.length > 25) mgOffsets.shift();
   mgOverlay();
 }
 function mgOpen() {
-  ["authScreen", "menuScreen", "game", "banScreen"].forEach(id => el(id).hidden = true);
+  ["bootScreen", "authScreen", "menuScreen", "game", "banScreen"].forEach(id => el(id).hidden = true);
   el("miniScreen").hidden = false; inGame = true;
   const id = MG.mini;
   el("miniLabel").textContent = `${MINI.ICONS[id]} ${MINI.NAMES[id]}`;
@@ -137,11 +138,20 @@ function mgKey(e, down) {
   e.preventDefault();
   mgKeys[map[k]] = down ? 1 : 0;
   const x = mgKeys.right - mgKeys.left, y = mgKeys.down - mgKeys.up;
-  if (x !== mgDir.x || y !== mgDir.y) { mgDir = { x, y }; mgSend({ t: "dir", x, y }); }
+  if (x !== mgDir.x || y !== mgDir.y) mgSetDir(x, y);
+}
+// every key change gets a number (q) so the server can tell us which one it has used, and since when
+let mgQ = 0, mgSent = {}, mgHist = [], mgFix = { x: 0, y: 0 };
+const mgSess = Math.floor(Math.random() * 1e9);             // this page's own count (a reload starts a new one)
+function mgSetDir(x, y) {
+  mgDir = { x, y }; mgQ++;
+  mgSent[mgQ] = performance.now();
+  const old = mgQ - 40; if (mgSent[old]) delete mgSent[old];
+  mgSend({ t: "dir", x, y, q: mgQ, s: mgSess });
 }
 window.addEventListener("keydown", e => mgKey(e, true));
 window.addEventListener("keyup", e => mgKey(e, false));
-window.addEventListener("blur", () => { if (MG && (mgDir.x || mgDir.y)) { Object.keys(mgKeys).forEach(k => mgKeys[k] = 0); mgDir = { x: 0, y: 0 }; mgSend({ t: "dir", x: 0, y: 0 }); } });
+window.addEventListener("blur", () => { if (MG && (mgDir.x || mgDir.y)) { Object.keys(mgKeys).forEach(k => mgKeys[k] = 0); mgSetDir(0, 0); } });
 
 // ---------------------------------------------------------------- lobby / results window
 function mgOverlay() {
@@ -189,13 +199,71 @@ function mgFrame(ts) {
   c.font = "600 15px system-ui, sans-serif"; c.textAlign = "left";
   msgs.forEach((m, i) => { c.fillStyle = "rgba(0,0,0,.55)"; const w = c.measureText(m.m).width + 16; c.fillRect(10, 596 - i * 28, w, 24); c.fillStyle = "#fff"; c.fillText(m.m, 18, 613 - i * 28); });
 }
-// smooth movement (your own cube moves straight away; everyone else glides to where the server says)
+// smooth movement. Everyone else glides to where the server says.
+// Your own cube moves the moment you press a key. The server is a little behind (the internet takes time), so we
+// don't pull you towards where it last saw you (that's what used to drag you back). Instead, each update says which
+// key press it has used and for how long, so we compare it with where *we* had you at that same moment in your
+// own movement. Only a real difference (a wall, the boss, being frozen) gets fixed, and it's eased in.
+function mgCanMove(st, p) {
+  if (!p || !p.a || p.l || p.fz) return false;
+  return st.state === "play" || (st.mini === "ultra" && st.state === "lobby");
+}
+function mgWalls(st) {
+  if (st.mini === "ultra") return { x0: 15, y0: 15, x1: (st.world ? st.world.w : 1200) - 15, y1: (st.world ? st.world.h : 800) - 15 };
+  return st.bounds || { x0: 15, y0: 15, x1: 945, y1: 625 };
+}
+function mgStep(st, d, dt, speed) {        // the same moves the server makes
+  const b = mgWalls(st);
+  if (mgDir.x || mgDir.y) {
+    const l = Math.hypot(mgDir.x, mgDir.y);
+    d.x = Math.min(b.x1, Math.max(b.x0, d.x + mgDir.x / l * speed * dt));
+    d.y = Math.min(b.y1, Math.max(b.y0, d.y + mgDir.y / l * speed * dt));
+  }
+  const B = st.mini === "ultra" && st.boss;
+  if (B) { const dx = d.x - B.x, dy = d.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min) { const k = r ? min / r : 1; d.x = B.x + (r ? dx * k : min); d.y = B.y + (r ? dy * k : 0); } }
+}
+function mgHistAt(t) {                     // where we had you at time t (performance.now)
+  const h = mgHist; if (!h.length) return null;
+  if (t <= h[0].t) return h[0];
+  for (let i = h.length - 1; i > 0; i--) {
+    const a = h[i - 1], b = h[i];
+    if (t >= a.t) { const k = b.t > a.t ? Math.min(1, (t - a.t) / (b.t - a.t)) : 1; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; }
+  }
+  return h[h.length - 1];
+}
+function mgCheckMe(st) {                   // called when a new update arrives
+  const p = st.players && st.players[me.id], d = MG_DRAW[me.id];
+  if (!p || !d) return;
+  let ex, ey;
+  const sent = p.q != null ? mgSent[p.q] : null;
+  if (sent != null && p.q === mgQ) {
+    const h = mgHistAt(Math.min(performance.now(), sent + (p.e || 0)));
+    if (!h) return;
+    ex = p.x - h.x; ey = p.y - h.y;
+  } else if (p.q == null || sent == null) { ex = p.x - d.x; ey = p.y - d.y; if (mgDir.x || mgDir.y) { ex *= 0.15; ey *= 0.15; } }
+  else return;                             // it hasn't seen your latest key yet: nothing to compare
+  const err = Math.hypot(ex, ey);
+  if (err > 160) { d.x = p.x; d.y = p.y; mgFix = { x: 0, y: 0 }; mgHist = []; return; }   // way off (respawn, new round): jump
+  if (err < 1.5) return;
+  d.x += ex; d.y += ey; mgFix.x -= ex; mgFix.y -= ey;            // fix the real spot now, ease the drawn spot over
+  mgHist.forEach(q => { q.x += ex; q.y += ey; });
+}
 function mgPos(id, p, dt, speed) {
   const d = MG_DRAW[id] || (MG_DRAW[id] = { x: p.x, y: p.y });
-  if (id === me.id && p.a && MG.state !== "over") {
-    if (mgDir.x || mgDir.y) { const l = Math.hypot(mgDir.x, mgDir.y); d.x += mgDir.x / l * speed * dt; d.y += mgDir.y / l * speed * dt; }
-    d.x += (p.x - d.x) * Math.min(1, dt * 7); d.y += (p.y - d.y) * Math.min(1, dt * 7);
-  } else { d.x += (p.x - d.x) * Math.min(1, dt * 14); d.y += (p.y - d.y) * Math.min(1, dt * 14); }
+  if (id === me.id && MG.state !== "over") {
+    if (mgCanMove(MG, p)) mgStep(MG, d, dt, speed);
+    else if (!p.a || p.l) { d.x += (p.x - d.x) * Math.min(1, dt * 14); d.y += (p.y - d.y) * Math.min(1, dt * 14); }
+    const now = performance.now();
+    mgHist.push({ t: now, x: d.x, y: d.y }); while (mgHist.length && now - mgHist[0].t > 3000) mgHist.shift();
+    const k = Math.exp(-dt * 10); mgFix.x *= k; mgFix.y *= k;
+    const out = { x: d.x + mgFix.x, y: d.y + mgFix.y }, B = MG.mini === "ultra" && MG.boss;
+    if (B) {          // while a fix eases in, never draw you inside the boss (go round it instead)
+      const dx = out.x - B.x, dy = out.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15;
+      if (r < min) { const f = r ? min / r : 1; out.x = B.x + (r ? dx * f : min); out.y = B.y + (r ? dy * f : 0); mgFix.x = out.x - d.x; mgFix.y = out.y - d.y; }
+    }
+    return out;
+  }
+  d.x += (p.x - d.x) * Math.min(1, dt * 14); d.y += (p.y - d.y) * Math.min(1, dt * 14);
   if (Math.hypot(p.x - d.x, p.y - d.y) > 120) { d.x = p.x; d.y = p.y; }
   return d;
 }
@@ -220,7 +288,7 @@ function drawColor(c, dt) {
   st.tiles.forEach((ci, i) => {
     const x = (i % st.cols) * TW, y = Math.floor(i / st.cols) * TH;
     let col = st.palette[ci][1], fall = 0;
-    if (ph && ph.kind === "drop" && ci !== ph.target) fall = Math.min(1, (t - ph.at) / 500);
+    if (ph && ph.kind === "drop" && ci !== ph.target) fall = Math.max(0, Math.min(1, (t - ph.at) / 500));
     c.fillStyle = col; c.globalAlpha = 1 - fall * 0.85;
     const sh = fall * 18; c.fillRect(x + 3 + sh / 2, y + 3 + sh / 2, TW - 6 - sh, TH - 6 - sh);
     c.globalAlpha = 1;
@@ -275,7 +343,7 @@ function drawUltra(c, dt) {
   const W = st.world.w, H = st.world.h;
   // attacks underneath players: halves and fire
   (st.attacks || []).forEach(a => {
-    const live = t >= a.live, k = live ? 1 : (t - a.at) / (a.live - a.at);
+    const live = t >= a.live, k = live ? 1 : Math.max(0, Math.min(1, (t - a.at) / Math.max(1, a.live - a.at)));      // (your clock can be a hair behind the server's: never below 0)
     if (a.kind === "half") {
       const r = a.side === "left" ? [0, 0, W / 2, H] : a.side === "right" ? [W / 2, 0, W / 2, H] : a.side === "top" ? [0, 0, W, H / 2] : [0, H / 2, W, H / 2];
       if (live) { c.fillStyle = `rgba(255,${60 + 40 * Math.sin(t / 60)},0,.75)`; c.fillRect(...r); }
@@ -328,7 +396,7 @@ function drawUltra(c, dt) {
       }
     }
     if (a.kind === "ring") {
-      const rad = live ? B.r + a.speed * (t - a.live) / 1000 : B.r + 10;
+      const rad = live ? B.r + Math.max(0, a.speed * (t - a.live) / 1000) : B.r + 10;
       c.lineWidth = live ? 30 : 8; c.strokeStyle = live ? "rgba(255,170,60,.85)" : `rgba(255,60,60,${0.4 + 0.4 * Math.sin(t / 50)})`;
       const gs = a.gaps.map(g => ((g % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).sort((x, y) => x - y);
       for (let i = 0; i < gs.length; i++) {
@@ -372,7 +440,7 @@ function drawDuel(c, dt) {
       const k = Math.max(0, (b.deadline - t) / (b.deadline - b.at));
       c.strokeStyle = "#ffcc33"; c.lineWidth = 4; c.beginPath(); c.arc(bx, by, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); c.stroke();
     } else if (b.state === "flying") {
-      const from = st.players[b.from], to = from.side === "L" ? "R" : "L", p = Math.min(1, (t - b.t0) / b.dur);
+      const from = st.players[b.from], to = from.side === "L" ? "R" : "L", p = Math.max(0, Math.min(1, (t - b.t0) / b.dur));
       bx = st.x[from.side] + (st.x[to] - st.x[from.side]) * p; by = st.laneY[Math.min(b.lane, st.laneY.length - 1)];
       c.fillStyle = "rgba(255,80,60,.35)"; for (let i = 1; i <= 4; i++) { c.beginPath(); c.arc(bx - (st.x[to] - st.x[from.side]) * 0.025 * i, by, 14 - i * 2, 0, Math.PI * 2); c.fill(); }
     }
@@ -424,7 +492,7 @@ function mgClickerUI() {
     document.querySelectorAll("[data-cu]").forEach(b => b.onclick = () => mgSend({ t: "buy", item: b.dataset.cu }));
   }
   if (MG.top) el("clickTopNote") && (el("clickTopNote").textContent = "Updates every minute");
-  if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";
+  if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name.replace(/ \[WUSS\]$/, "") === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";
   el("clickEnds").textContent = MG.state === "over" ? "Today's Idle Clicker is over." : `Most squares at midnight wins ${MINI.CLICK_WIN} points. Ends in ${mgClock(MG.endsAt - mgNow())}. ${MG.count} playing today.`;
 }
 setInterval(() => { if (MG && MG.mini === "clicker" && !el("miniScreen").hidden && !mgPaused) mgClickerUI(); }, 1000);

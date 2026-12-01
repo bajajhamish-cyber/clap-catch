@@ -14,8 +14,13 @@
 <body>
 <h1 class="logo">Clap <span>Catch</span></h1>
 
+<!-- ================= LOADING (while your login is checked; stops the login screen flashing up) ================= -->
+<div id="bootScreen" class="screen"><div class="bootDots" aria-label="Loading"><i></i><i></i><i></i></div></div>
+<script>try { if (!localStorage.getItem("cc_auth")) document.getElementById("bootScreen").hidden = true; } catch (e) {}</script>
+
 <!-- ================= LOGIN ================= -->
-<div id="authScreen" class="screen">
+<div id="authScreen" class="screen" hidden>
+<script>if (document.getElementById("bootScreen").hidden) document.getElementById("authScreen").hidden = false;</script>
   <div class="authHero">
     <canvas id="authDemo" width="760" height="300" aria-hidden="true"></canvas>
     <div class="authTag">Clap before you catch. <b>Fake</b> your throws. Last one standing wins.</div>
@@ -89,6 +94,7 @@
         <p>Just you against 2 bots, as often as you like. Easy +5, Medium +10, Hard +20, Super Hard +40 for each win.</p>
       </div>
     </div>
+    <div id="lvFeedCard" class="card lvFeed" hidden></div>
     <div id="storyBox" class="card" hidden>
       <h3 style="margin-top:0">📖 Story</h3>
       <div class="muted small" style="margin-bottom:8px">Someone stole your full power and gave it to the boss. Win it back, one level at a time.</div>
@@ -175,46 +181,34 @@
     <div id="mkEditor">
     <div class="mkModes"><button type="button" data-mkmode="build" class="active">Build your own</button><button type="button" data-mkmode="quick">Quick level</button></div>
     <div id="mkBuild">
-      <div class="mkTools">
-        <button type="button" data-tool="dot" class="active" title="Click to put a dot you can stand on">● Dots</button>
-        <button type="button" data-tool="arrow" title="Click a dot, then the dot W should take you to">➜ Arrows</button>
-        <button type="button" data-tool="start" title="Click the dot you start on">⚑ Start</button>
-        <button type="button" data-tool="enemy" title="Click to add an enemy (or select one)">■ Enemies</button>
-        <button type="button" data-tool="path" title="Click to add stops to the selected enemy's walk">⋯ Walk path</button>
-        <button type="button" data-tool="pattern" title="Click dots in the order the selected enemy shoots at them">◎ Shoot pattern</button>
-        <button type="button" data-tool="erase" title="Click a dot, enemy or path stop to remove it">✕ Erase</button>
-        <button type="button" class="secondary" id="arClear">Clear all</button>
+      <div class="mkBar">
+        <div class="mkTools">
+          <button type="button" data-tool="select" class="active" title="Select (V): click a dot, enemy or shape to change it, drag to move it. Right-click an enemy for its menu.">⬚ Select</button>
+          <button type="button" data-tool="dot" title="Dots (D): click to add a dot the player can stand on">● Dot</button>
+          <button type="button" data-tool="arrow" title="Arrows (A): click a dot, then the dot W should take you to">➜ Arrow</button>
+          <button type="button" data-tool="enemy" title="Enemies (E): click empty space to add one">■ Enemy</button>
+          <button type="button" data-tool="shape" title="Shapes (H): click to add a triangle, square or circle">▲ Shape</button>
+          <button type="button" data-tool="erase" title="Erase (X): click a dot, enemy, shape or stop to remove it">✕ Erase</button>
+        </div>
+        <div class="mkTools">
+          <button type="button" class="secondary" id="arLevelBtn" title="Name, how to win, lives, ball speed, background">⚙ Level settings</button>
+          <label class="chk small" title="Show where enemies and shapes move (only here in the editor)"><input type="checkbox" id="arShowPaths" checked> Paths</label>
+          <button type="button" class="ghost small" id="arClear" title="Empty the phase you're editing">Clear phase</button>
+        </div>
       </div>
       <div class="muted small" id="arHelp"></div>
-      <div class="row" style="justify-content:space-between"><b id="arPhLabel">Phase 1</b><span class="muted small">Click a phase on the timeline below to edit it</span></div>
-      <canvas id="arCanvas" width="960" height="640"></canvas>
+      <div id="arMode" class="arMode" hidden><span id="arModeText"></span><button type="button" id="arModeDone">Done</button></div>
+      <div class="mkStage">
+        <div class="mkCanvasWrap"><canvas id="arCanvas" width="960" height="640"></canvas><div id="arMenu" class="arMenu" hidden></div></div>
+        <aside id="arPanel" class="arPanel"></aside>
+      </div>
       <div class="mkTimeline">
-        <div class="row" style="justify-content:space-between"><div><b>Timeline</b> <span class="muted small" id="tlInfo"></span></div>
+        <div class="row" style="justify-content:space-between"><div><b>Timeline</b> <span class="muted small" id="tlInfo"></span> <span class="muted small" id="arPhLabel"></span></div>
           <div class="row"><button type="button" class="secondary" id="tlAddPhase">+ Phase</button><button type="button" class="secondary" id="tlDelPhase">Delete this phase</button></div></div>
-        <div class="muted small">Phases: click one to edit it, drag its right edge to change how long it lasts (the last edge is the end of the level, 120s at most). Speech and Effects: click the row to add one, drag it to move it, click it to change it.</div>
-        <canvas id="tlCanvas" width="960" height="190"></canvas>
+        <canvas id="tlCanvas" width="960" height="236"></canvas>
+        <div class="muted small">Click a phase to edit it, drag its right edge to change its length. On the other rows, click to add, drag to move, click to change. Shapes row: select a shape first.</div>
         <div id="tlBox" class="card mkEnemy" hidden></div>
       </div>
-      <div class="makerGrid">
-        <label>Name <input id="arName" maxlength="24" placeholder="My level"></label>
-        <label>To win <select id="arWin"><option value="catch">Catch white balls</option><option value="survive">Survive to the end</option></select></label>
-        <label id="arKL">White balls to catch before the end <b id="arKV"></b><input id="arK" type="range" min="1" max="30" value="5"></label>
-        <label>Lives <b id="arLV"></b><input id="arL" type="range" min="1" max="5" value="3"></label>
-        <label>Ball speed <b id="arSpV"></b><input id="arSp" type="range" min="60" max="160" step="10" value="100"></label>
-        <label style="grid-column:1/-1">Intro line (said at the start) <input id="arIntro" maxlength="60" placeholder="Welcome to my level!"></label>
-      </div>
-      <div id="arEnemyBox" class="card mkEnemy" hidden>
-        <div class="row" style="justify-content:space-between"><b id="arEnTitle">Enemy</b><span class="muted small">Pick a tool above to give it a walk path or a shoot pattern</span></div>
-        <div class="makerGrid">
-          <label>Name <input id="arEnName" maxlength="16"></label>
-          <label>Shoots every <b id="arEnRV"></b><input id="arEnR" type="range" min="500" max="6000" step="100" value="2000"></label>
-          <label>White balls <b id="arEnWhV"></b><input id="arEnWh" type="range" min="0" max="100" step="10" value="40"></label>
-          <label>Shoots at <select id="arEnA"><option value="you">You (wherever you are)</option><option value="rand">Random dots</option><option value="pat">A set pattern</option></select></label>
-          <label>Walk speed <b id="arEnMsV"></b><input id="arEnMs" type="range" min="0" max="8" step="0.5" value="3"></label>
-        </div>
-        <div class="muted small">What enemies say goes on the Speech row of the timeline.</div>
-      </div>
-      <div class="row"><input id="arLoad" placeholder="Paste any level code to copy it into this level (CC4-…)"><button type="button" class="secondary" id="arLoadBtn">Copy into this level</button></div>
     </div>
     <div id="mkQuick" hidden>
     <div class="makerGrid">
@@ -406,16 +400,26 @@
   <div class="row tutNav"><button id="tutBack" class="secondary">← Back</button><button id="tutNext">Next →</button></div>
 </div></div>
 
+<!-- skipping the World 4 boss -->
+<div id="wussModal" class="modal"><div class="box wussBox">
+  <h2 style="margin-top:0">Skip level 40?</h2>
+  <p>You'll unlock the Level Maker and the World 4 daily quests without beating the boss.</p>
+  <p class="warn">But you get the <span class="wussTag">WUSS</span> tag, <b>forever</b>. It shows next to your name in every game, on the leaderboards and to your friends. It can't be traded or taken off, even if you beat the boss later.</p>
+  <div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="wussNo">No, I'll beat it</button><button type="button" id="wussYes" class="danger">Skip it. I'm a wuss</button></div>
+</div></div>
+<div id="wussScene"><canvas id="wussCanvas" width="960" height="540"></canvas><button type="button" class="ghost small" id="wussSkipScene">Skip scene (Esc)</button></div>
+
 <div id="adminPanel"><div class="box">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">🛠️ Admin</h2><button type="button" id="adminClose" class="ghost">Close (P)</button></div>
   <div class="adminWrap">
   <nav class="adminSide">
-    <button type="button" data-atab="main" class="active">Main</button>
+    <button type="button" data-atab="main" id="mainTabBtn" class="active">Main</button>
     <button type="button" data-atab="ann" id="annTabBtn" hidden>Announcements</button>
     <button type="button" data-atab="og" id="ogTabBtn" hidden>OG skins</button>
     <button type="button" data-atab="stats" id="statsTabBtn" hidden>📊 Stats</button>
-    <button type="button" data-atab="wheel" hidden>🎡 Wheel</button>
-    <button type="button" data-atab="you" hidden>You</button>
+    <button type="button" data-atab="wheel" id="wheelTabBtn" hidden>🎡 Wheel</button>
+    <button type="button" data-atab="you" id="youTabBtn" hidden>You</button>
+    <button type="button" data-atab="admins" id="adminsTabBtn" hidden>👑 Admins</button>
   </nav>
   <div class="adminMain">
   <div class="adminPane" data-apane="main">
@@ -559,6 +563,15 @@
       <div id="adminOgRows"></div>
     </div>
   </div>
+  <div class="adminPane" data-apane="admins" hidden>
+    <div class="card">
+      <h3 style="margin-top:0">👑 Admins</h3>
+      <div class="muted small">Give people admin and pick which tabs they get. Wheel and You stay hidden for them too until they type L, I, O. You always have every tab.</div>
+      <div class="row" style="margin-top:8px"><input id="admNewUser" placeholder="Username" maxlength="16"><button type="button" id="admAdd">Make admin</button></div>
+      <div class="admTabs" id="admNewTabs"></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Who has what</h3><div id="admList"></div></div>
+  </div>
   <div class="adminPane" data-apane="you" hidden>
     <div class="card">
       <div class="row" style="justify-content:space-between"><h3 style="margin:0">The "you" account</h3><button type="button" class="secondary" id="youRefresh">Refresh</button></div>
@@ -624,6 +637,30 @@
 <div id="newsModal"><div class="box">
   <h2>What's new</h2>
   <div id="newsBody">
+    <h3>🛠️ The Level Maker, upgraded</h3>
+    <ul>
+      <li>A cleaner editor: tools along the top, the board, and a <b>settings panel</b> on the right for whatever you pick. Less scrolling.</li>
+      <li><b>⬚ Select</b> tool: click a dot, enemy or shape to change it, drag to move it. Clicking an enemy opens its menu: <b>Ball types</b>, <b>Shoot pattern</b>, <b>Walk pattern</b>, <b>Settings</b>.</li>
+      <li>New balls, in an order you pick that loops: <b>Trick</b> (looks like it's going to another dot, then turns), <b>Ghost</b> (vanishes mid-air) and <b>Decoy</b> (small, can't hurt you). You can also set how long each enemy's balls take to land.</li>
+      <li><b>Brittle dots</b> break a second after you step on them and come back later. Plus a <b>goal dot</b> for "Reach the goal" levels.</li>
+      <li><b>Shapes</b> (triangle, square, circle) with colours, moves, turns, and settings for invisible, blocks balls and blocks walking. A new <b>Shapes</b> row on the timeline changes them during the level.</li>
+      <li>Background colours, and an option to show players where enemies walk.</li>
+      <li>The <b>Play</b> tab now shows levels made by players: the most liked, the newest and the admin's picks.</li>
+    </ul>
+    <h3>🔥 Daily streak and new quests</h3>
+    <ul>
+      <li>Claim all your daily quests but one (for example 8 of 9) to keep your <b>daily streak</b> going: ⭐ 50 a day in week 1, then 100, 200, 300, 400, 600, and <b>⭐ 800 a day</b> from week 7. Miss a day and it starts again.</li>
+      <li>Beaten World 4? 3 more quests: beat the World 4 boss again, beat a set World 3 level, and get 10 likes on a level you published (⭐ 200, each level only counts once).</li>
+      <li>The World 2 quest is now a set level each day instead of "any".</li>
+    </ul>
+    <h3>🐔 Level 40 too hard?</h3>
+    <p>There's a <b>Skip</b> button next to level 40. It unlocks the Level Maker and the World 4 quests, but you get the <span class="wussTag">WUSS</span> tag forever: in every game, on the leaderboards and to your friends.</p>
+    <h3>🔧 Fixes</h3>
+    <ul>
+      <li>Daily minigames: your cube no longer gets <b>pulled back</b> while you move.</li>
+      <li>Leaving a game doesn't flash the login screen any more.</li>
+      <li>Each copy of an ability can only be <b>insured once</b>. An insured copy keeps its mark even if it's traded.</li>
+    </ul>
     <h3>🛡️ Platinum and Diamond insurance</h3>
     <p>In the <b>Platinum</b> tab you can now risk an ability <b>with insurance</b>. If it doesn't work, you lose nothing but the insurance:</p>
     <ul>
@@ -725,6 +762,7 @@
 <script src="js/star.js"></script>
 <script src="js/profanity.js"></script>
 <script src="js/extras.js"></script>
+<script src="js/wuss.js"></script>
 <script src="js/minigame.js"></script>
 <script src="js/arena.js"></script>
 <script src="js/maker.js"></script>

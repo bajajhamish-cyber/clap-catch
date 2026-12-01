@@ -388,7 +388,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 5, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 6, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.
@@ -546,7 +546,14 @@ function unb64(s) { return typeof atob === "function" ? decodeURIComponent(escap
 //    k: white catches to win (0 = survive instead), w: seconds to survive, l: lives, sp: ball speed, i: intro line }
 const ARENA = { GX: 48, GY: 30, DOTS: 16, ENEMIES: 6, WPTS: 6, LINE_MAX: 60, PAT: 12, CLEAR: 2,
   PHASES: 3, MAX_SEC: 120, MIN_PHASE: 5, SAYS: 16, FX: 16, TR: ["none", "fade", "left", "right", "up", "down"], TR_MS: 1000,
-  LIMITS: { k: [0, 30], l: [1, 5], sp: [0.6, 1.6], ms: [0, 8], r: [500, 6000], wh: [0, 100], fxMs: [100, 2000], fxStr: [1, 10] } };
+  LIMITS: { k: [0, 30], l: [1, 5], sp: [0.6, 1.6], ms: [0, 8], r: [500, 6000], wh: [0, 100], fxMs: [100, 2000], fxStr: [1, 10],
+    tt: [400, 4000], br: [1, 30], z: [1, 16], legSec: [0.2, 30], turn: [-1080, 1080] },
+  // ball types an enemy can throw in a set order (looping): white, red, trick (heads for another dot, then turns to the real one),
+  // ghost (red, vanishes in the middle of its flight), decoy (a small see-through ball that can't hurt you)
+  BALLS: { n: "White", d: "Red", t: "Trick", g: "Ghost", x: "Decoy" }, BT_MAX: 12,
+  SHAPES: 12, SH_LEGS: 8, SH_TURNS: 8, SHX: 40, SH_KINDS: { t: "Triangle", s: "Square", c: "Circle" },
+  CRACK_MS: 1000,                // a brittle dot breaks this long after you step on it
+  BG: "#151821" };
 const arenaPx = (x, y) => [x * 20, 20 + y * 20];
 function segDist(p, a, b) {                  // distance from point p to the line a-b (grid squares)
   const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
@@ -561,7 +568,11 @@ function arenaPhaseClean(x) {
   const A = ARENA, L = A.LIMITS, int = arInt;
   const pt = q => Array.isArray(q) ? [int(q[0], 0, A.GX, 0), int(q[1], 0, A.GY, 0)] : null;
   const dots = [];
-  (Array.isArray(x.p) ? x.p : []).slice(0, A.DOTS).forEach(q => { const d = pt(q); if (d && dots.every(o => Math.hypot(o[0] - d[0], o[1] - d[1]) >= 1.5)) dots.push(d); });
+  (Array.isArray(x.p) ? x.p : []).slice(0, A.DOTS).forEach(q => {
+    const d = pt(q); if (!d || !dots.every(o => Math.hypot(o[0] - d[0], o[1] - d[1]) >= 1.5)) return;
+    if (Array.isArray(q) && q[2]) { const br = int(q[2], 0, L.br[1], 0); if (br) d.push(Math.max(L.br[0], br)); }   // brittle: comes back after this many seconds
+    dots.push(d);
+  });
   if (!dots.length) dots.push([6, 15]);
   // arrows: every dot has at most one arrow out (W) and one arrow in (S)
   const next = dots.map(() => -1), taken = new Set();
@@ -578,13 +589,98 @@ function arenaPhaseClean(x) {
     }
     const aim = ["you", "rand", "pat"].includes(e.a) ? e.a : "you";
     const pat = (Array.isArray(e.pt) ? e.pt : []).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < dots.length).slice(0, A.PAT);
-    enemies.push({ n: arTxt(e.n, 16) || "Enemy " + (enemies.length + 1), x: at[0], y: at[1], m: path.slice(1), ms: Math.round(lmClamp(e.ms, L.ms, 3) * 10) / 10,
-      r: int(e.r, L.r[0], L.r[1], 2000), wh: int(e.wh, 0, 100, 40), a: aim === "pat" && !pat.length ? "you" : aim, pt: aim === "pat" ? pat : [] });
+    const en = { n: arTxt(e.n, 16) || "Enemy " + (enemies.length + 1), x: at[0], y: at[1], m: path.slice(1), ms: Math.round(lmClamp(e.ms, L.ms, 3) * 10) / 10,
+      r: int(e.r, L.r[0], L.r[1], 2000), wh: int(e.wh, 0, 100, 40), a: aim === "pat" && !pat.length ? "you" : aim, pt: aim === "pat" ? pat : [] };
+    const bt = String(e.bt || "").split("").filter(c => A.BALLS[c]).slice(0, A.BT_MAX).join("");
+    if (bt) en.bt = bt;                                                // its balls in this order (loops); otherwise White % decides
+    if (e.tt) en.tt = int(e.tt, L.tt[0], L.tt[1], 1000);               // how long its balls take to land (ms); otherwise worked out from the distance
+    enemies.push(en);
   });
   if (!enemies.length) enemies.push({ n: "Enemy 1", x: 40, y: 15, m: [], ms: 0, r: 2000, wh: 40, a: "you", pt: [] });
   if (!clear([enemies[0].x, enemies[0].y])) { enemies[0].x = 46; enemies[0].y = 2; }
-  return { d: 0, tr: ARENA.TR.includes(x.tr) ? x.tr : "none", p: dots, a: next, st: int(x.st, 0, dots.length - 1, 0), e: enemies };
+  const out = { d: 0, tr: ARENA.TR.includes(x.tr) ? x.tr : "none", p: dots, a: next, st: int(x.st, 0, dots.length - 1, 0), e: enemies };
+  if (/^#[0-9a-f]{6}$/i.test(x.bg || "") && x.bg.toLowerCase() !== A.BG) out.bg = x.bg.toLowerCase();     // background colour
+  if (x.g != null && x.g !== -1) { const g = int(x.g, -1, dots.length - 1, -1); if (g >= 0) out.g = g; }   // the goal dot ("Reach the goal" levels)
+  return out;
 }
+// ---- shapes: triangles, squares and circles on top of the board (the whole level, every phase).
+//  { k: "t"|"s"|"c", x, y, z: size (squares), c: colour, o: see-through 0-100 (100 = solid), a: start angle,
+//    m: [[x, y, seconds]] where it moves to (each with how long that move takes), r: [[degrees, seconds]] turns,
+//    lp: 1 = keep repeating (moves go there and back, turns go round again), iv: 1 = starts invisible,
+//    bb: 1 = blocks balls, bp: 1 = blocks walking (enemies and you), ol: outline colour (no outline unless set) }
+//  shx: [[second, shape number, "c" colour | "k" kind | "o" see-through | "v" visible | "bb" blocks balls | "bp" blocks walking, value]]
+function arenaShapeClean(q) {
+  const A = ARENA, L = A.LIMITS, int = arInt;
+  if (!q || typeof q !== "object" || !A.SH_KINDS[q.k]) return null;
+  const sh = { k: q.k, x: int(q.x, 0, A.GX, 24), y: int(q.y, 0, A.GY, 15), z: Math.round(lmClamp(q.z, L.z, 3) * 2) / 2,
+    c: /^#[0-9a-f]{6}$/i.test(q.c || "") ? q.c.toLowerCase() : "#78909c", o: int(q.o, 0, 100, 100) };
+  const a = int(q.a, -360, 360, 0); if (a) sh.a = a;
+  const m = (Array.isArray(q.m) ? q.m : []).filter(Array.isArray).slice(0, A.SH_LEGS).map(w => [int(w[0], 0, A.GX, 0), int(w[1], 0, A.GY, 0), Math.round(lmClamp(w[2], L.legSec, 2) * 10) / 10]);
+  if (m.length) sh.m = m;
+  const r = (Array.isArray(q.r) ? q.r : []).filter(Array.isArray).slice(0, A.SH_TURNS).map(w => [int(w[0], L.turn[0], L.turn[1], 90), Math.round(lmClamp(w[1], L.legSec, 1) * 10) / 10]).filter(w => w[0]);
+  if (r.length) sh.r = r;
+  ["lp", "iv", "bb", "bp"].forEach(k => { if (q[k]) sh[k] = 1; });
+  if (q.ol) sh.ol = /^#[0-9a-f]{6}$/i.test(q.ol) ? q.ol.toLowerCase() : "#ffffff";       // an outline (off unless the maker turns it on)
+  return sh;
+}
+function arenaShapesClean(x, end) {
+  const A = ARENA, int = arInt;
+  const sh = (Array.isArray(x.sh) ? x.sh : []).map(arenaShapeClean).filter(Boolean).slice(0, A.SHAPES);
+  const shx = !sh.length ? [] : (Array.isArray(x.shx) ? x.shx : []).filter(Array.isArray).map(v => {
+    const t = Math.round(lmClamp(v[0], [0, end], 0) * 10) / 10, i = int(v[1], 0, sh.length - 1, 0), k = v[2];
+    if (k === "c") return /^#[0-9a-f]{6}$/i.test(v[3] || "") ? [t, i, k, v[3].toLowerCase()] : null;
+    if (k === "k") return A.SH_KINDS[v[3]] ? [t, i, k, v[3]] : null;
+    if (k === "o") return [t, i, k, int(v[3], 0, 100, 100)];
+    if (k === "v" || k === "bb" || k === "bp") return [t, i, k, v[3] ? 1 : 0];      // show/hide, blocks balls, blocks walking
+    return null;
+  }).filter(v => v && v[0] < end).sort((a, b) => a[0] - b[0]).slice(0, A.SHX);
+  return { sh, shx };
+}
+// a shape at a moment (seconds into the level): where it is, its angle, and its look after the timeline changes
+function arenaShapeAt(A, i, sec) {
+  const q = A.sh[i]; if (!q) return null;
+  const o = { k: q.k, x: q.x, y: q.y, z: q.z, c: q.c, o: q.o, v: q.iv ? 0 : 1, ang: q.a || 0, bb: q.bb ? 1 : 0, bp: q.bp ? 1 : 0, ol: q.ol || null };
+  (A.shx || []).forEach(e => { if (e[1] === i && e[0] <= sec) o[e[2]] = e[3]; });
+  if (q.m) {                                       // moves: each leg takes its own time. Repeating: there and back.
+    const pts = [[q.x, q.y], ...q.m.map(w => [w[0], w[1]])], legs = q.m.map(w => w[2]), tot = legs.reduce((a, b) => a + b, 0);
+    let s = sec, back = false;
+    if (q.lp) { s = s % (2 * tot); if (s > tot) { s = 2 * tot - s; back = true; } } else s = Math.min(s, tot);
+    let k = 0; while (k < legs.length - 1 && s > legs[k]) { s -= legs[k]; k++; }
+    const f = legs[k] ? Math.min(1, s / legs[k]) : 1;
+    o.x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f; o.y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f;
+  }
+  if (q.r) {                                       // turns: each takes its own time; repeating goes round again
+    const tot = q.r.reduce((a, w) => a + w[1], 0), full = q.r.reduce((a, w) => a + w[0], 0);
+    let s = sec, base = 0;
+    if (q.lp) { const n = Math.floor(s / tot); base = n * full; s -= n * tot; } else s = Math.min(s, tot);
+    let ang = base; for (const w of q.r) { if (s >= w[1]) { ang += w[0]; s -= w[1]; } else { ang += w[0] * (s / w[1]); break; } }
+    o.ang += ang;
+  }
+  return o;
+}
+// is grid point p inside shape o (grown by pad squares)?
+function arenaInShape(o, p, pad) {
+  if (!o || !o.v) return false;
+  pad = pad || 0;
+  const r = o.z / 2 + pad, dx = p[0] - o.x, dy = p[1] - o.y;
+  if (o.k === "c") return dx * dx + dy * dy <= r * r;
+  const a = -(o.ang || 0) * Math.PI / 180, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+  if (o.k === "s") return Math.abs(lx) <= r && Math.abs(ly) <= r;
+  // triangle: points up, fits the same box as the square
+  if (ly > r || ly < -r) return false;
+  return Math.abs(lx) <= r * (ly + r) / (2 * r) + 0.0001;
+}
+// does the straight line a -> b go through a shape with this flag ("bb" balls, "bp" walking) at that moment?
+function arenaLineBlocked(A, sec, a, b, flag, pad) {
+  if (!A.sh || !A.sh.length) return -1;
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25));
+  for (let i = 0; i < A.sh.length; i++) {
+    const o = arenaShapeAt(A, i, sec); if (!o.v || !o[flag]) continue;           // (the timeline can switch blocking on and off)
+    for (let k = 0; k <= n; k++) { const f = k / n; if (arenaInShape(o, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], pad)) return i; }
+  }
+  return -1;
+}
+const arenaWalls = A => !!(A.sh && (A.sh.some(q => q.bp) || (A.shx || []).some(v => v[2] === "bp" && v[3])));      // shapes that stop walking: enemies keep their own walk clocks then
 // the whole level. Format: { v:2, n:name, k: white catches to win (0 = survive to the end), l: lives, sp: ball speed, i: intro line,
 //   ph: [ up to 3 phases { d: seconds, tr: transition into it, p, a, st, e } ] (all phases together: 120 seconds at most),
 //   say: [[second, who (0 = no one / 1-6 = enemy in that phase), text]], fx: [[second, "f" flash | "s" shake, ms, strength 1-10, flash colour]] }
@@ -616,8 +712,15 @@ function arenaClean(x) {
       if (f[1] === "s") f.length = 4;
       fx.push(f);
     });
-  return { v: 2, n: arTxt(x.n, LMAKER.NAME_MAX) || "Custom level", k: int(x.k, 0, 30, 5), l: int(x.l, 1, 5, 3), sp: Math.round(lmClamp(x.sp, L.sp, 1) * 100) / 100,
+  const out = { v: 2, n: arTxt(x.n, LMAKER.NAME_MAX) || "Custom level", k: int(x.k, 0, 30, 5), l: int(x.l, 1, 5, 3), sp: Math.round(lmClamp(x.sp, L.sp, 1) * 100) / 100,
     i: arTxt(x.i, A.LINE_MAX), ph: phases, say: says, fx };
+  // newer settings (only saved when they're used, so older levels stay exactly the same)
+  if (x.wm === "r" && phases.some(q => q.g != null)) { out.wm = "r"; out.k = 0; }    // win by reaching the goal dot
+  phases.forEach(q => { if (out.wm !== "r") delete q.g; });
+  if (x.ep) out.ep = 1;                                                              // players can see where enemies walk
+  const S = arenaShapesClean(x, end);
+  if (S.sh.length) { out.sh = S.sh; if (S.shx.length) out.shx = S.shx; }
+  return out;
 }
 // when each phase starts (seconds), and which phase is on at a time (seconds)
 function arenaStarts(A) { const s = []; A.ph.reduce((t, q) => { s.push(t); return t + q.d; }, 0); return s; }

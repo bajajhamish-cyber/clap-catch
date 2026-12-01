@@ -1,6 +1,6 @@
 // ======================================================================
-//  admin.js: admin panel (press P). Only shows for bajajhamish, and the
-//  SERVER refuses these actions from anyone else anyway.
+//  admin.js: admin panel (press P). Shows for admins (bajajhamish, kythor and anyone
+//  bajajhamish adds), with only the tabs they've been given. The SERVER checks every action.
 // ======================================================================
 document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "p" || e.repeat || inGame) return;
@@ -82,12 +82,26 @@ function shrinkImage(file, size) {
   });
 }
 
+// which admin tabs this admin has (bajajhamish: all of them; others: what he gave them in the Admins tab)
+const myTabs = () => (PROFILE && PROFILE.adminTabs) || [];
+let hiddenOpen = false;                                 // L, I, O shows the hidden tabs; L, I, O again hides them
+function showAdminTabs() {
+  const t = myTabs();
+  el("mainTabBtn").hidden = !t.includes("main");
+  el("ogTabBtn").hidden = !t.includes("og");
+  el("annTabBtn").hidden = !t.includes("ann");          // bajajhamish always; kythor once his Announcements quest is done (or if bajajhamish gave it)
+  el("statsTabBtn").hidden = !t.includes("stats");
+  el("wheelTabBtn").hidden = !(hiddenOpen && t.includes("wheel"));
+  el("youTabBtn").hidden = !(hiddenOpen && t.includes("you"));
+  el("adminsTabBtn").hidden = !(hiddenOpen && PROFILE.isOwner);
+  const open = document.querySelector("[data-atab].active");
+  if (!open || open.hidden) { const first = document.querySelector(".adminSide [data-atab]:not([hidden])"); if (first) adminTab(first.dataset.atab); }
+}
 async function refreshAdmin() {
   if (!PROFILE || !PROFILE.isAdmin) return;
+  showAdminTabs();
+  if (!myTabs().includes("main")) return;
   if (typeof refreshMiniAdmin === "function") refreshMiniAdmin();
-  el("ogTabBtn").hidden = !PROFILE.isOwner;            // the OG skins tab is for bajajhamish only, no secret keys needed
-  el("annTabBtn").hidden = !PROFILE.annUnlocked;        // bajajhamish always; kythor once his Announcements quest is done
-  if (el("annTabBtn").hidden && document.querySelector('[data-apane="ann"]:not([hidden])')) adminTab("main");
   try {
     const d = await api("adminLists");
     adminCfg = d.config;
@@ -104,7 +118,6 @@ async function refreshAdmin() {
     el("adminWorld2Btn").textContent = adminCfg.world2 ? "ON" : "OFF";
     el("adminWorld2Btn").style.background = adminCfg.world2 ? "#1f6f3a" : "#555";
     // World 3: only bajajhamish. World 4: only bajajhamish until he's switched it on once, then kythor too
-    el("statsTabBtn").hidden = false;                   // bajajhamish and kythor (the server checks)
     el("adminWorld3Row").hidden = !owner; el("adminWorld4Row").hidden = !(owner || adminCfg.world4Opened);
     el("adminWorld34").hidden = el("adminWorld3Row").hidden && el("adminWorld4Row").hidden;
     const w3 = adminCfg.world3 !== false;
@@ -134,7 +147,34 @@ function adminTab(name) {
   if (name === "wheel") { refreshWheel(); refreshSure(); }
   if (name === "main") refreshMiniAdmin();
   if (name === "stats") refreshStats();
+  if (name === "admins") refreshAdmins();
 }
+// ---------------------------------------------------------------- bajajhamish's hidden Admins tab
+const TAB_NAMES = { main: "Main", ann: "Announcements", og: "OG skins", stats: "📊 Stats", wheel: "🎡 Wheel (hidden)", you: "You (hidden)" };
+async function refreshAdmins() {
+  const box = el("admList");
+  let d; try { d = await api("adminsGet"); } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  const boxes = (who, tabs) => d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admwho="${esc(who)}" value="${t}" ${tabs.includes(t) ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
+  let h = "";
+  if (d.helper) h += `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(d.helper.username)}</b><span class="muted small">${d.helper.custom ? "tabs picked by you" : "normal kythor access (Main, Stats, Announcements after his quest)"}</span></div>
+      <div class="admTabs">${boxes(d.helper.username, d.helper.tabs)}</div>
+      <div class="row"><button type="button" data-admsave="${esc(d.helper.username)}">Save</button>${d.helper.custom ? `<button type="button" class="secondary" id="admHelperReset">Back to normal</button>` : ""}</div></div>`;
+  h += d.users.map(u => `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(u.username)}</b><button type="button" class="secondary" data-admremove="${esc(u.username)}">Remove admin</button></div>
+      <div class="admTabs">${boxes(u.username, u.tabs)}</div><div class="row"><button type="button" data-admsave="${esc(u.username)}">Save</button></div></div>`).join("");
+  box.innerHTML = h || `<div class="muted small">No other admins yet.</div>`;
+  el("admNewTabs").innerHTML = d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admnew value="${t}" ${t === "main" ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
+  const tabsOf = who => [...document.querySelectorAll(`[data-admwho="${CSS.escape(who)}"]`)].filter(c => c.checked).map(c => c.value);
+  document.querySelectorAll("[data-admsave]").forEach(b => b.onclick = () => admSet({ username: b.dataset.admsave, tabs: tabsOf(b.dataset.admsave) }, `Saved ${b.dataset.admsave}'s tabs`));
+  document.querySelectorAll("[data-admremove]").forEach(b => b.onclick = () => { if (confirm(`Take away all of ${b.dataset.admremove}'s admin tabs?`)) admSet({ username: b.dataset.admremove, tabs: [] }, `${b.dataset.admremove} isn't an admin any more`); });
+  const r = el("admHelperReset"); if (r) r.onclick = () => admSet({ helperDefault: true }, "kythor is back to normal");
+}
+async function admSet(args, msg) { try { await api("adminsSet", args); toast(msg); refreshAdmins(); } catch (e) { toast(e.message, true); } }
+el("admAdd").onclick = () => {
+  const u = el("admNewUser").value.trim(), tabs = [...document.querySelectorAll("[data-admnew]")].filter(c => c.checked).map(c => c.value);
+  if (!u) return toast("Type their username", true);
+  if (!tabs.length) return toast("Tick at least one tab", true);
+  admSet({ username: u, tabs }, `${u} is an admin now`).then(() => { el("admNewUser").value = ""; });
+};
 // ---------------------------------------------------------------- owner stats (bajajhamish and kythor: the server checks)
 async function refreshStats() {
   const box = el("osBody");
@@ -184,11 +224,12 @@ el("osRefresh").onclick = () => refreshStats();
 document.querySelectorAll("[data-atab]").forEach(b => b.onclick = () => adminTab(b.dataset.atab));
 let secretKeys = "";
 document.addEventListener("keydown", e => {
-  if (el("adminPanel").style.display !== "flex" || !PROFILE || !PROFILE.isOwner || e.repeat) return;
+  if (el("adminPanel").style.display !== "flex" || !PROFILE || e.repeat) return;
+  if (!PROFILE.isOwner && !myTabs().some(t => t === "wheel" || t === "you")) return;
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   secretKeys = (secretKeys + e.key.toLowerCase()).slice(-3);
-  if (secretKeys === "lio") { document.querySelectorAll('[data-atab="wheel"], [data-atab="you"]').forEach(b => b.hidden = false); secretKeys = ""; }
+  if (secretKeys === "lio") { hiddenOpen = !hiddenOpen; secretKeys = ""; showAdminTabs(); }
 });
 
 // ---------------------------------------------------------------- OG skins (pictures for doom, kythor, cookie_clicker, imsmaat)

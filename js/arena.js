@@ -19,10 +19,27 @@ function arenaEnemy(c, e, i, x, y, sel) {
   if (sel) { c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.strokeRect(x - s / 2 - 5, y - s / 2 - 5, s + 10, s + 10); }
   c.font = "bold 13px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#fff"; c.fillText(e.n, x, y + s / 2 + 16);
 }
-// the board: arrows, dots, enemy paths (editor), enemies. opts: { at(i) -> [x,y] grid, sel, paths, labels }
+// a shape (triangle, square or circle) at grid position o.x, o.y. o comes from arenaShapeAt. ghost: draw an invisible one faintly (editor)
+function arenaShape(c, o, sel, ghost) {
+  if (!o || (!o.v && !ghost)) return;
+  const [x, y] = arenaPx(o.x, o.y), r = o.z * 10;
+  c.save(); c.translate(x, y); c.rotate((o.ang || 0) * Math.PI / 180);
+  c.globalAlpha = o.v ? Math.max(0, Math.min(1, o.o / 100)) : 0.25;
+  c.fillStyle = o.c; c.beginPath();
+  if (o.k === "c") c.arc(0, 0, r, 0, Math.PI * 2);
+  else if (o.k === "s") c.rect(-r, -r, 2 * r, 2 * r);
+  else { c.moveTo(0, -r); c.lineTo(r, r); c.lineTo(-r, r); c.closePath(); }
+  c.fill();
+  if (o.ol && o.v) { c.strokeStyle = o.ol; c.lineWidth = 3; c.stroke(); }       // only if the maker gave it an outline
+  c.globalAlpha = 1;
+  if (!o.v && ghost) { c.setLineDash([5, 5]); c.strokeStyle = "rgba(255,255,255,.6)"; c.lineWidth = 2; c.stroke(); c.setLineDash([]); }   // editor only: an invisible shape
+  if (sel) { c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]); }                         // editor only: the one you picked
+  c.restore();
+}
+// the board: arrows, dots, enemy paths (editor), enemies. opts: { at(i) -> [x,y] grid, sel, paths, labels, level, sec, brk, crk, tn, shapes: "game"|"edit", shSel }
 function arenaBoard(c, A, opts) {
   opts = opts || {};
-  c.fillStyle = "#151821"; c.fillRect(0, 0, 960, 640);
+  c.fillStyle = A.bg || ARENA.BG; c.fillRect(0, 0, 960, 640);
   c.strokeStyle = "rgba(255,255,255,.035)"; c.lineWidth = 1;
   for (let x = 0; x <= 48; x++) { c.beginPath(); c.moveTo(x * 20, 20); c.lineTo(x * 20, 620); c.stroke(); }
   for (let y = 0; y <= 30; y++) { c.beginPath(); c.moveTo(0, 20 + y * 20); c.lineTo(960, 20 + y * 20); c.stroke(); }
@@ -32,12 +49,26 @@ function arenaBoard(c, A, opts) {
     pts.forEach((p, k) => { const [x, y] = arenaPx(p[0], p[1]); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.setLineDash([]);
     pts.slice(1).forEach((p, k) => { const [x, y] = arenaPx(p[0], p[1]); c.fillStyle = AR_COLS[i % AR_COLS.length]; c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill(); c.fillStyle = "#fff"; c.font = "bold 10px system-ui"; c.textAlign = "center"; c.fillText(k + 1, x, y + 3.5); });
   });
+  const L = opts.level;
+  // shapes sit under everything else
+  if (L && L.sh) L.sh.forEach((q, i) => arenaShape(c, opts.shapes === "edit" ? arenaShapeAt(L, i, 0) : arenaShapeAt(L, i, opts.sec || 0), opts.shSel === i, opts.shapes === "edit"));
   A.a.forEach((to, i) => { if (to >= 0 && A.p[to]) arenaArrow(c, A.p[i], A.p[to], "rgba(130,200,255,.55)"); });
+  const brk = opts.brk || {}, crk = opts.crk || {}, tn = opts.tn || 0;
   A.p.forEach((d, i) => {
-    const [x, y] = arenaPx(d[0], d[1]);
-    c.fillStyle = "rgba(255,255,255,.08)"; c.beginPath(); c.arc(x, y, 16, 0, Math.PI * 2); c.fill();
-    c.fillStyle = i === A.st ? "#7ee787" : "#fff"; c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill();
-    if (opts.labels) { c.fillStyle = "#9aa3b5"; c.font = "bold 11px system-ui"; c.textAlign = "center"; c.fillText(i === A.st ? "start" : i + 1, x, y - 20); }
+    const [x, y] = arenaPx(d[0], d[1]), goal = A.g === i && (!L || L.wm === "r"), broken = brk[i] && tn < brk[i], cracking = crk[i] && tn < crk[i];
+    if (broken) {                                   // a broken brittle dot: just a dashed ring until it comes back
+      c.setLineDash([3, 5]); c.strokeStyle = "rgba(255,255,255,.35)"; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      c.fillStyle = "rgba(255,255,255,.5)"; c.font = "bold 11px system-ui"; c.textAlign = "center"; c.fillText(Math.ceil((brk[i] - tn) / 1000) + "s", x, y + 4);
+      return;
+    }
+    c.fillStyle = goal ? "rgba(255,213,79,.22)" : "rgba(255,255,255,.08)"; c.beginPath(); c.arc(x, y, 16, 0, Math.PI * 2); c.fill();
+    if (d[2]) {                                     // brittle: a cracked ring (shakes while it's about to break)
+      const j = cracking ? (Math.random() - 0.5) * 3 : 0;
+      c.strokeStyle = cracking ? "#ffab40" : "rgba(255,171,64,.75)"; c.lineWidth = 2; c.setLineDash([6, 4]); c.beginPath(); c.arc(x + j, y, 12, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    }
+    c.fillStyle = goal ? "#ffd54f" : i === A.st ? "#7ee787" : "#fff"; c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill();
+    if (goal) { c.font = "bold 12px system-ui"; c.textAlign = "center"; c.fillStyle = "#ffd54f"; c.fillText("GOAL", x, y + 30); }
+    if (opts.labels) { c.fillStyle = "#9aa3b5"; c.font = "bold 11px system-ui"; c.textAlign = "center"; c.fillText((i === A.st ? "start" : i + 1) + (d[2] ? ` · ${d[2]}s` : ""), x, y - 20); }
     if (opts.hot === i) { c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 18, 0, Math.PI * 2); c.stroke(); }
   });
   A.e.forEach((e, i) => { const g = opts.at ? opts.at(i) : [e.x, e.y], [x, y] = arenaPx(g[0], g[1]); arenaEnemy(c, e, i, x, y, opts.sel === i); });
@@ -49,8 +80,10 @@ const arDim = () => { try { return localStorage.getItem("cc_dimfx") === "1"; } c
 function arenaKey(act) {
   const st = S.story, P = st.arena.ph[st.pi] || st.arena.ph[0];
   if (act === "up" || act === "down") {
-    const cur = arShownDot(st), to = act === "up" ? P.a[cur] : P.a.indexOf(cur);
-    if (st.state === "play" && to >= 0 && now() >= st.trUntil) { arDot = to; arDotPi = st.pi; arDotUntil = performance.now() + 2 * (st.lat || 0) + 300; }
+    const cur = arShownDot(st), to = act === "up" ? P.a[cur] : P.a.indexOf(cur), tn = now();
+    // the same checks the server makes (a broken dot, a shape in the way), so you don't jump there and back
+    const ok = to >= 0 && !((st.brk || {})[to] > tn) && !(P.p[cur] && P.p[to] && arenaLineBlocked(st.arena, arSec(st, tn), P.p[cur], P.p[to], "bp", 0.5) >= 0);
+    if (st.state === "play" && ok && tn >= st.trUntil) { arDot = to; arDotPi = st.pi; arDotUntil = performance.now() + 2 * (st.lat || 0) + 300; }
     send({ t: "move", d: act === "up" ? -1 : 1 });
   } else if (act === "clap") { send({ t: "clap" }); storyClapAt = performance.now(); playClap(); }
   else if (act === "throw") send({ t: "spaceDown" });
@@ -62,7 +95,7 @@ function arShownDot(st) { if (arDot != null && arDotPi === st.pi && performance.
 function arSec(st, tn) { return st.t0 && st.state !== "intro" ? Math.max(0, (tn - st.t0) / (1000 * (st.speed || 1))) : 0; }
 function drawArena(t) {
   const st = S.story, A = st.arena, c = ctx, tn = now(), sec = arSec(st, tn), pi = Math.min(st.pi || 0, A.ph.length - 1), P = A.ph[pi];
-  const at = i => P.e[i] ? arenaPos(P.e[i], st.state === "play" && st.ps && tn > st.ps ? tn - st.ps : 0) : [0, 0];
+  const at = i => !P.e[i] ? [0, 0] : st.ew ? arWalk(st, A, P, i, tn, sec) : arenaPos(P.e[i], st.state === "play" && st.ps && tn > st.ps ? tn - st.ps : 0);
   // shake: move the whole picture
   const live = st.state === "play" ? A.fx.find(f => sec >= f[0] && sec < f[0] + f[2] / 1000) : null;
   c.save();
@@ -72,7 +105,7 @@ function drawArena(t) {
   const f = inTr ? Math.max(0, Math.min(1, 1 - (st.trUntil - tn) / trMs)) : 1;
   const scene = (q, dx, dy, mine) => {
     c.save(); c.translate(dx, dy);
-    arenaBoard(c, q, { at: mine ? at : (i => [q.e[i].x, q.e[i].y]) });
+    arenaBoard(c, q, { at: mine ? at : (i => [q.e[i].x, q.e[i].y]), level: A, sec, shapes: "game", brk: mine ? st.brk : null, crk: mine ? st.crk : null, tn, paths: !!A.ep });
     if (mine) arenaActors(st, q, at, tn);
     c.restore();
   };
@@ -95,23 +128,44 @@ function drawArena(t) {
   c.textAlign = "right"; c.font = "bold 16px Nunito, system-ui"; c.fillStyle = "#ff8a80"; c.fillText("♥".repeat(Math.max(0, st.lives)) + "♡".repeat(Math.max(0, A.l - st.lives)), 944, 16);
   const left = Math.max(0, st.end - sec);
   c.fillStyle = "#ffd54f";
-  c.fillText((st.need ? `Caught ${st.count} / ${st.need} · ` : "Survive · ") + `${Math.ceil(left)}s left` + (A.ph.length > 1 ? ` · Phase ${pi + 1}/${A.ph.length}` : ""), 944 - 18 * A.l - 20, 16);
+  c.fillText((A.wm === "r" ? "Reach the goal · " : st.need ? `Caught ${st.count} / ${st.need} · ` : "Survive · ") + `${Math.ceil(left)}s left` + (A.ph.length > 1 ? ` · Phase ${pi + 1}/${A.ph.length}` : ""), 944 - 18 * A.l - 20, 16);
   if (st.state === "play" && pi + 1 < A.ph.length) {
     const nextAt = arenaStarts(A)[pi + 1], soon = nextAt - sec;
     if (soon > 0 && soon <= 2) { c.textAlign = "center"; c.font = "bold 30px Nunito, system-ui"; c.fillStyle = "#fff"; c.fillText(`Phase ${pi + 2} in ${Math.ceil(soon)}…`, 480, 80); }
   }
   c.textAlign = "center"; c.fillStyle = "#cfd3e0"; c.font = "14px Nunito, system-ui";
-  c.fillText("W: follow the arrow · S: go back · Red: get off that dot · White: clap (C), then catch (Space)", 480, 636);
+  c.fillText(A.wm === "r" ? "W: follow the arrow · S: go back · Get to the GOAL dot · Red: get off that dot" : "W: follow the arrow · S: go back · Red: get off that dot · White: clap (C), then catch (Space)", 480, 636);
+}
+// an enemy's spot when shapes can stop it walking: the server sends each enemy's walk clock, we carry it on from there
+let arEw = null;
+function arWalk(st, A, P, i, tn, sec) {
+  if (!arEw || arEw.src !== st.ew || arEw.pi !== st.pi) arEw = { src: st.ew, pi: st.pi, ms: st.ew.slice(), frame: tn };
+  if (tn > arEw.frame) {                    // once a frame: move every enemy on, unless a shape is in its way
+    const dt = Math.min(250, tn - arEw.frame); arEw.frame = tn;
+    if (st.state === "play" && tn >= st.ps) P.e.forEach((e, k) => {
+      if (!e.ms || !(e.m || []).length) return;
+      const next = (arEw.ms[k] || 0) + dt, p = arenaPos(e, next);
+      if (!A.sh.some((q, j) => { const w = arenaShapeAt(A, j, sec); return w.bp && arenaInShape(w, p, 1); })) arEw.ms[k] = next;
+    });
+  }
+  return arenaPos(P.e[i], arEw.ms[i] || 0);
 }
 // balls, you and speech (for the phase that's on)
 function arenaActors(st, P, at, tn) {
   const c = ctx;
   st.balls.forEach(b => {
-    const p = Math.max(0, Math.min(1, (tn - b.t0) / b.dur)), [fx, fy] = arenaPx(b.fx, b.fy), [tx, ty] = arenaPx(b.tx, b.ty);
-    const x = fx + (tx - fx) * p, y = fy + (ty - fy) * p - Math.sin(p * Math.PI) * 30;
-    c.globalAlpha = 0.35; c.strokeStyle = b.kind === "dodge" ? "#e53935" : "#fff"; c.lineWidth = 2; c.setLineDash([3, 7]); c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
-    c.save(); c.translate(x, y); ballShape(c, b.kind, 20, b); c.restore();
-    if (b.kind === "dodge") { c.strokeStyle = "rgba(229,57,53,.6)"; c.lineWidth = 2; c.beginPath(); c.arc(tx, ty, 20 + 4 * Math.sin(performance.now() / 90), 0, Math.PI * 2); c.stroke(); }
+    const p = Math.max(0, Math.min(1, (tn - b.t0) / b.dur)), [fx, fy] = arenaPx(b.fx, b.fy);
+    let [tx, ty] = arenaPx(b.tx, b.ty);
+    // trick: aims at another dot, then bends to the real one in the last part of its flight
+    let ax = tx, ay = ty;
+    if (b.tk) { const [kx, ky] = arenaPx(b.kx, b.ky), k = Math.max(0, Math.min(1, (p - 0.55) / 0.3)), e = k * k * (3 - 2 * k); ax = kx + (tx - kx) * e; ay = ky + (ty - ky) * e; }
+    const x = fx + (ax - fx) * p, y = fy + (ay - fy) * p - Math.sin(p * Math.PI) * 30;
+    const vis = b.gh ? ghostAlpha(p) : 1, small = b.dc;
+    c.globalAlpha = 0.35 * vis; c.strokeStyle = b.kind === "dodge" ? "#e53935" : "#fff"; c.lineWidth = 2; c.setLineDash([3, 7]); c.beginPath(); c.moveTo(x, y); c.lineTo(ax, ay); c.stroke(); c.setLineDash([]);
+    c.globalAlpha = vis * (small ? 0.55 : 1);
+    c.save(); c.translate(x, y); ballShape(c, b.kind, small ? 12 : 20, b); c.restore();
+    if (b.kind === "dodge" && !small) { c.strokeStyle = `rgba(229,57,53,${0.6 * vis})`; c.lineWidth = 2; c.beginPath(); c.arc(ax, ay, 20 + 4 * Math.sin(performance.now() / 90), 0, Math.PI * 2); c.stroke(); }
+    c.globalAlpha = 1;
   });
   const d = P.p[arShownDot(st)] || P.p[0], [gx, gy] = arenaPx(d[0], d[1]);
   if (!arGlide || Math.hypot(arGlide[0] - gx, arGlide[1] - gy) > 900 || tn < st.trUntil) arGlide = [gx, gy];

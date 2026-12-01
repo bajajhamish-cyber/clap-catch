@@ -235,10 +235,11 @@ function storyW4Html(row) {
   const done = PROFILE.storyDone || [];
   const w4 = STORY_LEVELS.map((L, i) => [L, i]).filter(([L]) => L.world === 4);
   let h = `<h3 class="worldHead">World 4: you</h3>`;
-  h += done.includes(STORY_W3) ? w4.map(([L, i]) => row(L, i)).join("") : `<div class="muted small">Beat the World 3 boss (level 30) to open World 4.</div>`;
-  h += `<div class="card rogueCard"><div><h3 style="margin:0">Level Maker</h3><div class="muted small">${PROFILE.story4Unlocked ? "Make your own levels, share them with a code, and play everyone else's." : "Beat level 40 to unlock it."}</div></div>
+  h += done.includes(STORY_W3) ? w4.map(([L, i]) => i + 1 === STORY_W4 && typeof wussButtons === "function" ? wussButtons(row(L, i)) : row(L, i)).join("") : `<div class="muted small">Beat the World 3 boss (level 30) to open World 4.</div>`;
+  if (PROFILE.wuss) h += `<div class="muted small" style="margin:6px 0">You skipped level 40, so you have the${wussTag(true)} tag. It's yours forever.</div>`;
+  h += `<div class="card rogueCard"><div><h3 style="margin:0">Level Maker</h3><div class="muted small">${PROFILE.story4Unlocked ? "Make your own levels, share them with a code, and play everyone else's." : "Beat level 40 (or skip it) to unlock it."}</div></div>
     <button type="button" id="makerBtn" ${PROFILE.story4Unlocked ? "" : "disabled"}>${PROFILE.story4Unlocked ? "Open" : "Locked"}</button></div>`;
-  setTimeout(() => { const b = el("makerBtn"); if (b) b.onclick = () => openMaker(); }, 0);
+  setTimeout(() => { const b = el("makerBtn"); if (b) b.onclick = () => openMaker(); if (typeof wussWire === "function") wussWire(); }, 0);
   return h;
 }
 

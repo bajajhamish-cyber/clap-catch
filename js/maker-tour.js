@@ -13,51 +13,38 @@ const MT_STEPS = [
     • <b>New level · 150</b> makes another one.<br>
     • <b>Save</b> is free. It checks your level and gives you its share code. "Unsaved changes" means you've changed something since you last saved.<br>
     • <b>Delete</b> removes a level (you don't get the 150 back).` },
-  { sel: ".mkModes", build: true, title: "Two ways to make a level", text: `<b>Build your own</b> (what you'll see in this tour): put dots, arrows and enemies anywhere, with a timeline of phases, speech and effects.<br><br>
+  { sel: ".mkModes", build: true, title: "Two ways to make a level", text: `<b>Build your own</b> (what you'll see in this tour): dots, arrows, enemies and shapes anywhere, with a timeline of phases, speech, effects and shape changes.<br><br>
     <b>Quick level</b>: just sliders. Pick dodge, catch or boss, then lanes, speed, waves and special balls. Good for a fast idea.` },
   { sel: "#arCanvas", build: true, title: "The board", text: `This is your level. The <b>white circles are dots</b>: the only places the player can stand. The <b>green</b> one is where they start.<br>
     The <b>coloured squares are enemies</b>. They throw balls at the dots.<br><br>
-    Pick a tool above the board, then click the board to use it.` },
-  { sel: '[data-tool="dot"]', build: true, title: "● Dots", text: `Click anywhere on the board to add a dot (up to 16).<br><br>
-    Handy: each new dot gets an arrow from the one before, so clicking dots in order already makes a path.<br>
-    Dots can't go right on top of an enemy or its walk path.` },
-  { sel: '[data-tool="arrow"]', build: true, title: "➜ Arrows: how the player moves", text: `The player moves with <b>W and S</b>:<br>
-    • <b>W</b> follows the arrow <b>out of</b> their dot.<br>
-    • <b>S</b> goes back along the arrow <b>into</b> it.<br><br>
-    To draw one, click a dot, then the dot W should go to. Click a dot twice to remove its arrow. Each dot has one arrow out and one in. Arrows can loop round. With no arrow out, W does nothing (a dead end).` },
-  { sel: '[data-tool="start"]', build: true, title: "⚑ Start", text: "Click a dot to make it the start. It turns green. That's where the player stands when the level begins." },
-  { sel: '[data-tool="enemy"]', build: true, title: "■ Enemies", text: `Click empty space to add an enemy (up to 6). Enemies can stand anywhere <b>except on your dots</b>.<br><br>
-    Click an enemy with this tool to pick it. Its settings open below the timeline.` },
-  { sel: "#arEnemyBox", build: true, enemy: true, title: "Enemy settings", text: `For the picked enemy:<br>
-    • <b>Name</b>: shown under it and when it talks.<br>
-    • <b>Shoots every</b>: how often it throws (0.5 to 6 seconds).<br>
-    • <b>White balls</b>: how many of its balls are white. The rest are red.<br>
-    • <b>Shoots at</b>: at <b>you</b> (wherever the player is), at <b>random dots</b>, or in <b>a set pattern</b>.<br>
-    • <b>Walk speed</b>: 0 means it stands still.` },
-  { sel: '[data-tool="path"]', build: true, title: "⋯ Walk path", text: `Pick an enemy, then click to add stops (up to 6). It walks from its spot through the stops, then back, over and over.<br><br>
-    Enemies <b>can't walk over your dots</b>. A stop that would make it cross one is refused.` },
-  { sel: '[data-tool="pattern"]', build: true, title: "◎ Shoot pattern", text: `Set the enemy to "Shoots at: A set pattern", then click dots in the order it should throw at them. You'll see ◎1, ◎2… next to the dots.<br><br>
-    It repeats the pattern. Patterns are great for making a fair rhythm the player can learn.` },
-  { sel: '[data-tool="erase"]', build: true, title: "✕ Erase and Clear all", text: `<b>Erase</b>: click a dot, an enemy or a walk stop to remove it.<br>
-    <b>Clear all</b> empties the phase you're editing (it asks first).` },
-  { sel: "#tlCanvas", build: true, title: "The timeline", text: `This runs through your whole level, left to right: 120 seconds across. It has 3 rows:<br>
-    <b>Phases</b>, <b>Speech</b> and <b>Effects</b>. The yellow line is the <b>END</b> of your level.<br><br>
-    Click a row to add or pick something, and drag things to move them.` },
-  { sel: "#tlCanvas", build: true, title: "Row 1: Phases", text: `A level can have up to <b>3 phases</b>. Each has its own dots, arrows and enemies. Click a phase to edit it on the board.<br>
-    • <b>+ Phase</b> adds one as a copy of the last, so "same map, new attacks" is easy. You can also make it totally different.<br>
-    • <b>Drag a phase's right edge</b> to change how long it lasts (5 seconds at least). The last edge is the end of the level, 120 seconds at most.<br>
-    • Click a phase to pick its <b>transition</b>: none, fade, or slide left, right, up or down.<br><br>
-    Players get a "Phase 2 in 2…" warning, and nobody throws during a transition. If their dot isn't in the new phase, they jump to its start dot.` },
-  { sel: "#tlCanvas", build: true, title: "Row 2: Speech", text: `Click the Speech row to add a line at that second. Then pick <b>who says it</b> (an enemy in that phase, or no one, which shows at the top), and type it.<br><br>
-    Drag a line to change when it's said. Up to 16 lines. Swear words are filtered.` },
-  { sel: "#tlCanvas", build: true, title: "Row 3: Effects", text: `Click the Effects row to add a <b>flash</b> (pick its colour) or a <b>shake</b>. Set how long it lasts and how strong it is, and press <b>Preview</b> to see it.<br><br>
-    Two effects can't happen at once, and flashes are limited to 3 a second. Please keep flashes gentle: some people get seizures from flashing lights. Players always see a warning first.` },
-  { sel: "#mkBuild .makerGrid", build: true, title: "Level settings", text: `• <b>Name</b>: what everyone sees on the list.<br>
-    • <b>To win</b>: <b>catch</b> a number of white balls before the end, or <b>survive</b> to the end.<br>
-    • <b>Lives</b>: how many hits the player can take (1 to 5).<br>
-    • <b>Ball speed</b>: faster or slower balls for the whole level.<br>
-    • <b>Intro line</b>: said when the level starts.` },
-  { sel: "#arLoad", build: true, title: "Remix a level", text: "Paste any level code here and press <b>Copy into this level</b> to load it into the level you have open. Then change it however you like and save it as yours." },
+    Pick a tool above the board, then click the board to use it. Whatever you pick shows its settings in the <b>panel on the right</b>.` },
+  { sel: '[data-tool="select"]', build: true, title: "⬚ Select", text: `The tool you'll use most. Click a <b>dot</b>, an <b>enemy</b> or a <b>shape</b> to pick it: its settings open in the panel on the right. Drag to move it.<br><br>
+    Clicking an enemy (or right-clicking it) opens its menu: <b>Ball types</b>, <b>Shoot pattern</b>, <b>Walk pattern</b> and <b>Settings</b>.<br>
+    Shortcuts: V Select, D Dot, A Arrow, E Enemy, H Shape, X Erase, Delete removes what's picked.` },
+  { sel: '[data-tool="dot"]', build: true, title: "● Dots", text: `Click to add a dot the player can stand on (up to 16). Each new dot gets an arrow from the one before, so clicking dots in order already makes a path.<br><br>
+    Select a dot to make it the <b>start</b>, the <b>goal</b>, or <b>brittle</b>: it breaks a second after you step on it and comes back after the time you pick. Still on it when it breaks? A life lost.` },
+  { sel: '[data-tool="arrow"]', build: true, title: "➜ Arrows: how the player moves", text: `<b>W</b> follows the arrow <b>out of</b> the player's dot, <b>S</b> goes back along the arrow <b>into</b> it.<br><br>
+    Click a dot, then the dot W should go to. Click a dot twice to remove its arrow. Each dot has one arrow out and one in.` },
+  { sel: '[data-tool="enemy"]', build: true, title: "■ Enemies", text: `Click empty space to add an enemy (up to 6). They can stand anywhere <b>except on your dots</b>. Then click it for its menu:<br>
+    • <b>Ball types</b>: the balls it throws, in order, over and over: White, Red, <b>Trick</b> (looks like it's going to another dot, then turns), <b>Ghost</b> (vanishes mid-air), <b>Decoy</b> (small, can't hurt).<br>
+    • <b>Shoot pattern</b>: at you, at random dots, or dots in an order you click.<br>
+    • <b>Walk pattern</b>: stops it walks through and back.<br>
+    • <b>Settings</b>: name, how often it throws, and how long its balls take to land.` },
+  { sel: '[data-tool="shape"]', build: true, title: "▲ Shapes", text: `Click to add a triangle, square or circle (up to 12). In its panel: colour, size, how solid it is, its angle, and:<br>
+    • <b>Moves</b>: stops it travels to, each with how long that move takes. <b>Repeat</b> makes it go there and back.<br>
+    • <b>Turns</b>: how far it turns and how long that takes.<br>
+    • <b>Starts invisible</b>, <b>Blocks balls</b>, <b>Blocks walking</b> (for you and enemies).` },
+  { sel: '[data-tool="erase"]', build: true, title: "✕ Erase", text: "Click a dot, an enemy, a shape or a stop to remove it. <b>Clear phase</b> empties the phase you're editing (it asks first)." },
+  { sel: "#arLevelBtn", build: true, title: "⚙ Level settings", text: `• <b>Name</b>: what everyone sees on the list.<br>
+    • <b>To win</b>: catch a number of white balls, survive to the end, or <b>reach the goal dot</b>.<br>
+    • <b>Lives</b> (1 to 5), <b>ball speed</b>, an <b>intro line</b>, and the <b>background colour</b> of each phase.<br>
+    • <b>Players can see where enemies walk</b>, if you want to be kind.<br>
+    • <b>Remix</b>: paste any level code to copy it into this level.` },
+  { sel: "#tlCanvas", build: true, title: "The timeline", text: `Your whole level, left to right (120 seconds at most). The yellow line is the <b>END</b>. 4 rows:<br>
+    • <b>Phases</b> (up to 3): each has its own dots, arrows and enemies. Click one to edit it, drag its right edge to change its length, pick a transition.<br>
+    • <b>Speech</b>: click to add a line at that second and pick who says it.<br>
+    • <b>Effects</b>: flashes (pick the colour) and shakes. Keep flashes gentle: some people get seizures from flashing lights.<br>
+    • <b>Shapes</b>: select a shape, then click here to change its colour, kind, how solid it is, or show/hide it at that second.` },
   { sel: "#mkPlay", build: true, title: "Play it, share it, publish it", text: `• <b>Play it</b> saves your level, then lets you play it. Always test your level! Make sure it can be beaten.<br>
     • <b>Copy code</b> copies its share code. Friends paste it in Play levels to play it.<br>
     • <b>Publish</b> puts it on the list for everyone (free, 3 at a time). The list updates every 10 minutes.` },
@@ -101,7 +88,7 @@ function mtGo(i) {
     if (el("mkEditor").hidden) { el("mkEditor").hidden = false; el("mkLocked").hidden = true; mtShowedEditor = true; }   // no level yet: show the editor just for the tour
     if (mkMode !== "build") mkSetMode("build"), mkUpdate();
   }
-  if (s.enemy && (typeof PH !== "undefined") && PH.e.length && arSel < 0) { arSel = 0; arEnemyShow(); arDraw(); }
+  if (s.enemy && (typeof PH !== "undefined") && PH.e.length && arSel < 0) arPickEnemy(0);
   el("mtTitle").innerHTML = s.title; el("mtText").innerHTML = s.text;
   el("mtCount").textContent = `${mtI + 1} / ${MT_STEPS.length}`;
   el("mtBack").disabled = mtI === 0; el("mtNext").textContent = mtI + 1 >= MT_STEPS.length ? "Done ✓" : "Next →";

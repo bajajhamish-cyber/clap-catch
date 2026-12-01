@@ -695,3 +695,103 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 .contBox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 6px 0 12px; }
 .contBox button { font-size: 18px; padding: 12px 20px; }
 .insureBtn { font-size: 14px; }
+
+/* loading screen after a reload (no login flash) */
+#bootScreen { min-height: 50vh; display: flex; align-items: center; justify-content: center; }
+#bootScreen[hidden] { display: none; }
+.bootDots { display: flex; gap: 10px; }
+.bootDots i { width: 12px; height: 12px; border-radius: 50%; background: currentColor; opacity: .35; animation: bootDot 1.2s ease-in-out infinite; }
+.bootDots i:nth-child(2) { animation-delay: .2s; } .bootDots i:nth-child(3) { animation-delay: .4s; }
+@keyframes bootDot { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: .8; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .bootDots i { animation: none; } }
+
+/* daily streak */
+.streakCard { border-color: rgba(255,159,67,.45); }
+.streakCard .questBar > div { background: linear-gradient(90deg, #ff9f43, #ffcc33); }
+.streakWeeks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+.streakWeeks span { font-size: 11px; text-align: center; padding: 4px 2px; border-radius: 6px; background: rgba(255,255,255,.04); color: var(--muted, #9aa); }
+.streakWeeks span b { display: block; font-size: 12px; color: inherit; }
+.streakWeeks span.past { opacity: .55; }
+.streakWeeks span.on { background: rgba(255,159,67,.18); color: #ffcc33; outline: 1px solid rgba(255,159,67,.5); }
+.insureUsed { align-self: center; }
+
+/* admin manager */
+.admRow { padding: 8px 0; border-top: 1px solid rgba(255,255,255,.08); }
+.admRow:first-child { border-top: 0; }
+.admTabs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; }
+.admTab { font-size: 13px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+/* skipping the World 4 boss */
+.wussTag { display: inline-block; font: 800 10px/1 'Barlow Semi Condensed', system-ui, sans-serif; letter-spacing: .06em; color: #fff3e0; background: #d84315; border-radius: 3px; padding: 2px 4px; margin-left: 4px; vertical-align: middle; }
+#wussModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 40; align-items: center; justify-content: center; }
+#wussModal .box { background: #1a1c1f; border: 1px solid #2a2d31; border-radius: 6px; padding: 22px 26px; width: 520px; max-width: 94vw; }
+#wussYes { background: #c62828; }
+.wussBtn { margin-right: 6px; }
+#wussScene { display: none; position: fixed; inset: 0; background: #000; z-index: 60; align-items: center; justify-content: center; flex-direction: column; gap: 10px; }
+#wussCanvas { width: min(96vw, 960px); aspect-ratio: 16 / 9; height: auto; background: #000; }
+#wussSkipScene { color: #888; }
+
+/* Level Maker editor (v3 layout): tools on top, board + settings panel side by side, timeline under */
+.mkBar { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mkBar .mkTools button { padding: 7px 11px; }
+#makerModal .mkTools button[data-tool] { min-width: 0; }
+.mkStage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; align-items: start; }
+@media (max-width: 1000px) { .mkStage { grid-template-columns: 1fr; } }
+.mkCanvasWrap { position: relative; }
+.mkCanvasWrap #arCanvas { display: block; }
+.arPanel { background: #171a21; border: 1px solid #262a35; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; max-height: 640px; overflow-y: auto; font-size: 14px; }
+.arPanHead { font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.arPanel .arRow { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.arPanel .arRow > span { display: flex; justify-content: space-between; gap: 6px; color: #cfd3dc; }
+.arPanel input[type=range] { width: 100%; }
+.arPanel input[type=color] { width: 44px; height: 30px; padding: 0; border: 0; background: none; }
+.arPanel .row { gap: 6px; flex-wrap: wrap; align-items: center; }
+.arChk { display: flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+.arChk input { width: auto; margin: 0; }
+.arChecks { display: flex; flex-direction: column; gap: 4px; }
+.arTabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.arTabs button { padding: 5px 8px; font-size: 12px; background: #2b2f3a; color: #cfd3dc; }
+.arTabs button.active { background: #ef5f2a; color: #fff; }
+.arChips, .arAdd { display: flex; flex-wrap: wrap; gap: 4px; }
+.arChip { padding: 3px 8px; font-size: 12px; background: #2b2f3a; color: #e6e8ee; border-radius: 999px; }
+.arChip i, .arAdd i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; border: 1px solid rgba(0,0,0,.4); }
+.arAdd button { padding: 4px 8px; font-size: 12px; }
+.arSub { font-weight: 700; font-size: 13px; margin-top: 4px; }
+.arList { display: flex; flex-direction: column; gap: 4px; }
+.arNum { width: 64px !important; padding: 4px 6px !important; }
+.arStats { color: #9aa3b5; }
+.arMore summary { cursor: pointer; font-size: 13px; color: #9aa3b5; }
+.goalTag { background: #ffd54f; color: #111; }
+.arMode { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,213,79,.12); border: 1px solid rgba(255,213,79,.4); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.arMode button { padding: 4px 12px; }
+.arMenu { position: absolute; z-index: 5; width: 160px; background: #1f232d; border: 1px solid #3a3f4d; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 4px; display: flex; flex-direction: column; }
+.arMenu[hidden] { display: none; }
+.arMenuHead { font-weight: 800; font-size: 13px; padding: 4px 8px; }
+.arMenu button { background: none; color: #e6e8ee; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px; }
+.arMenu button:hover { background: #2b3040; }
+.arMenu .arMenuDel { color: #ff8a80; }
+#tlCanvas { aspect-ratio: 960 / 236; }
+/* (more specific than the general button/input styles) */
+#makerModal .arTabs button { padding: 5px 9px; font-size: 12px; background: #2b2f3a; color: #cfd3dc; box-shadow: none; }
+#makerModal .arTabs button.active { background: #ef5f2a; color: #fff; }
+#makerModal .arMenu button { background: transparent; color: #e6e8ee; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px; box-shadow: none; border: 0; width: 100%; }
+#makerModal .arMenu button:hover { background: #2b3040; }
+#makerModal .arMenu .arMenuDel { color: #ff8a80; }
+#makerModal .arChip { background: #2b2f3a; color: #e6e8ee; box-shadow: none; padding: 3px 9px; font-size: 12px; border-radius: 999px; }
+#makerModal .arChip:hover { background: #3a2f2f; text-decoration: line-through; }
+#makerModal .arPanel input[type=color] { width: 46px; min-width: 46px; height: 30px; padding: 2px; border-radius: 6px; flex: none; background: #100f15; }
+#makerModal .arPanel .ghost.small, #makerModal .arPanHead .ghost { padding: 3px 8px; }
+#makerModal .arNum { width: 70px; flex: none; }
+#tlBox input[type=color] { width: 46px; height: 30px; padding: 2px; flex: none; }
+/* Play tab: levels made by players */
+.lvFeed { display: flex; flex-direction: column; gap: 10px; }
+.lvFeedTabs button { padding: 5px 10px; font-size: 12px; background: #2b2f3a; color: #cfd3dc; box-shadow: none; }
+.lvFeedTabs button.active { background: #ef5f2a; color: #fff; }
+.lvFeedList { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.lvFeedRow { display: flex; align-items: center; gap: 10px; background: #1e2129; border-radius: 8px; padding: 8px 10px; }
+.lvFeedN { font-weight: 800; color: #ffcc33; width: 16px; text-align: center; }
+.lvFeedName { flex: 1; min-width: 0; } .lvFeedName b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvFeedRow button { padding: 6px 12px; }
+#makerModal .arPanel input.arNum { width: 72px !important; flex: 0 0 72px !important; min-width: 0; }
+#makerModal .arPanel .arChk input, #makerModal .arPanel .arChk { flex: none; }
+#makerModal .arPanel .arChk { width: auto; }

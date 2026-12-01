@@ -15,7 +15,12 @@ function toast(msg, bad) {
   t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "", 2800);
 }
-function showScreen(name) { ["authScreen", "menuScreen", "game", "banScreen", "miniScreen"].forEach(id => el(id).hidden = id !== name); }
+function showScreen(name) { ["bootScreen", "authScreen", "menuScreen", "game", "banScreen", "miniScreen"].forEach(id => el(id).hidden = id !== name); }
+// Leaving a game reloads the page. Firebase takes a moment to remember who you are after a reload, and the page used
+// to show the login screen while it waited. Now people who are logged in see a quiet loading screen instead
+// (cc_auth just says "someone logged in on this browser"; it costs nothing and isn't a password).
+setTimeout(() => { if (!el("bootScreen").hidden && !PROFILE) showScreen("authScreen"); }, 10000);      // just in case Firebase never answers
+function rememberLogin(on) { try { if (on) localStorage.setItem("cc_auth", "1"); else localStorage.removeItem("cc_auth"); } catch (e) {} }
 function setProfile(p) { if (!p) return; PROFILE = p; if (p.update3 && typeof setU3 === "function") setU3(true); if (!checkBan()) renderAll(); }
 function onPoints(points) { if (PROFILE) { PROFILE.points = points; el("gamePoints").textContent = "⭐ " + points; } }
 
@@ -45,10 +50,10 @@ async function doAuth(signup) {
 el("loginBtn").onclick = () => doAuth(false);
 el("signupBtn").onclick = () => doAuth(true);
 el("authPass").addEventListener("keydown", e => { if (e.key === "Enter") doAuth(false); });
-el("logoutBtn").onclick = el("banLogout").onclick = async () => { await auth.signOut(); location.reload(); };
+el("logoutBtn").onclick = el("banLogout").onclick = async () => { rememberLogin(false); await auth.signOut(); location.reload(); };
 
 auth.onAuthStateChanged(async user => {
-  if (!user) { PROFILE = null; showScreen("authScreen"); return; }
+  if (!user) { PROFILE = null; rememberLogin(false); showScreen("authScreen"); return; }
   try {
     let p;
     try { p = await api("me"); }
@@ -56,7 +61,7 @@ auth.onAuthStateChanged(async user => {
       if (!/No account yet/.test(e.message)) throw e;
       p = await api("init", { username: pendingSignupName || user.email.split("@")[0] });   // first time: make the account
     }
-    setProfile(p);
+    setProfile(p); rememberLogin(true);
     if (!inGame && el("banScreen").hidden) showScreen("menuScreen");
     // "Next level" in Story: the page reloaded, now open that level
     let nextLv = 0; try { nextLv = +sessionStorage.getItem("cc_next_story") || 0; sessionStorage.removeItem("cc_next_story"); } catch (e) {}
@@ -67,6 +72,7 @@ auth.onAuthStateChanged(async user => {
     if (again && !nextLv && !inGame && el("banScreen").hidden) enterRoom(async () => rogueRoomKey());
     let miniAgain = 0; try { miniAgain = +sessionStorage.getItem("cc_mini_again") || 0; sessionStorage.removeItem("cc_mini_again"); } catch (e) {}
     loadMiniInfo().then(() => { if (miniAgain && !inGame && el("banScreen").hidden) playMini(); });
+    if (typeof loadLvlFeed === "function") loadLvlFeed();
     if (p.tutorialDone === false && !tutAutoShown) { tutAutoShown = true; openTutorial(true, p.tutorialSeenBefore); }
     if (p.whatsNew && !newsAutoShown && !inGame) { newsAutoShown = true; el("newsModal").style.display = "flex"; }      // "What's new" page: players who have played before, once
     refreshTrades();
@@ -105,11 +111,12 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   if (currentTab === "shop" && PROFILE) renderShop();
   if (currentTab === "weekly" && typeof refreshWeekly === "function") refreshWeekly();
   if (currentTab === "maker") makerShown();
+  if (currentTab === "play" && typeof loadLvlFeed === "function") loadLvlFeed();
 });
 let ogTried = false;
 function renderAll() {
   if (!PROFILE) return;
-  el("whoami").innerHTML = (PROFILE.level ? `<span class="lvChip" title="Your level"><small>LV</small><b>${PROFILE.level.level}</b></span>` : "👤 ") + esc(PROFILE.username);
+  el("whoami").innerHTML = (PROFILE.level ? `<span class="lvChip" title="Your level"><small>LV</small><b>${PROFILE.level.level}</b></span>` : "👤 ") + esc(PROFILE.username) + wussTag(PROFILE.wuss);
   el("pointsLbl").textContent = "⭐ " + PROFILE.points + " points";
   el("gamePoints").textContent = "⭐ " + PROFILE.points;
   renderPlay(); renderShop(); renderInventory(); renderTrades(); renderRisk(); renderEvent(); renderPlatinum(); renderQuests(); renderLevel();
@@ -152,7 +159,7 @@ function renderFriends() {
   const order = f => f.game ? 0 : f.online ? 1 : 2;
   el("friendList").innerHTML = d.friends.length ? d.friends.slice().sort((a, b) => order(a) - order(b) || a.username.localeCompare(b.username)).map(f => {
     const canJoin = f.game && f.game.type !== "solo" && !(f.game.type === "risk" && f.game.state !== "lobby") && f.game.humans < 6;
-    return `<div class="tradeItem"><div><span class="dot ${f.game ? "ingame" : f.online ? "on" : ""}"></span><b>${esc(f.username)}</b>
+    return `<div class="tradeItem"><div><span class="dot ${f.game ? "ingame" : f.online ? "on" : ""}"></span><b>${esc(f.username)}</b>${wussTag(f.wuss)}
       <span class="tag">Level ${f.level || 1}</span> <span class="muted small">${f.game ? gameLabel(f.game) : f.online ? "online" : "offline"}</span></div>
       <div class="row">${f.game ? `<button type="button" data-fr-join="${esc(f.uid)}" ${canJoin ? "" : "disabled"}>${canJoin ? "Join" : "Can't join"}</button>` : ""}
       <button type="button" class="secondary small" data-fr-chat="${esc(f.uid)}" data-name="${esc(f.username)}">💬 Chat${f.unread ? ` <span class="unread">${f.unread}</span>` : ""}</button>
@@ -240,7 +247,7 @@ function renderPool() {
   el("poolAddBtn").textContent = `Put in ⭐ ${want.toLocaleString()}`;
   el("poolAddBtn").disabled = (PROFILE.points || 0) < want;
   el("poolDraw").textContent = d.mine ? `If you don't win, you get ⭐ ${Math.floor(d.mine * d.back).toLocaleString()} back` : "";
-  el("poolTop").innerHTML = d.top.map(x => `<li class="${PROFILE && x.n === PROFILE.username ? "me" : ""}"><span>${esc(x.n)}</span><b>⭐ ${x.a.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet today. Be the first!</li>";
+  el("poolTop").innerHTML = d.top.map(x => `<li class="${PROFILE && x.n === PROFILE.username ? "me" : ""}"><span>${esc(x.n)}${wussTag(x.w)}</span><b>⭐ ${x.a.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet today. Be the first!</li>";
   const L = d.last, left = timeLeft(d.drawAt - Date.now() - clockSkew);
   el("poolLast").innerHTML = `Draw in <b>${left}</b>.` + (L ? ` Last pool: 🏆 <b>${esc(L.winner)}</b> won ⭐ ${L.pot.toLocaleString()} (${L.players} player${L.players > 1 ? "s" : ""}).` : "");
 }
@@ -394,12 +401,23 @@ function renderStory() {
 document.querySelectorAll("[data-grind]").forEach(b => b.onclick = () => enterRoom(async () => "GRIND" + b.dataset.grind + Math.random().toString(36).slice(2, 8).toUpperCase()));
 
 // ---------------------------------------------------------------- Daily quests
-const QUEST_ICON = { win: "🏆", play: "🎮", elim: "💥", mode: "🗺️", storywin: "🌒", rare: "🎁" };
+const QUEST_ICON = { win: "🏆", play: "🎮", elim: "💥", mode: "🗺️", storywin: "🌒", storylv: "📖", rare: "🎁", likes: "❤️" };
+// daily streak card: claim all your quests but one each day
+function streakHtml(Q) {
+  const S = Q.streak; if (!S) return "";
+  const got = Q.list.filter(q => q.claimed).length, weeks = ["50", "100", "200", "300", "400", "600", "800"];
+  const wk = Math.min(6, Math.floor(Math.max(0, (S.today ? S.days : S.days + 1) - 1) / 7));
+  return `<div class="card streakCard ${S.today ? "claimed" : ""}"><div class="questTop"><span class="platIcon">🔥</span>
+    <div style="flex:1"><b>Daily streak: ${S.days} day${S.days === 1 ? "" : "s"}</b>
+      <div class="muted small">${S.today ? `Done for today. Come back tomorrow to keep it going.` : `Claim ${S.need} of your ${S.of} quests today for ⭐ ${S.pay}. Miss a day and it starts again.`}${S.best > S.days ? ` · Best: ${S.best}` : ""}</div></div></div>
+    ${S.today ? "" : `<div class="questBar"><div style="width:${Math.round(100 * Math.min(1, got / S.need))}%"></div></div><div class="small">${Math.min(got, S.need)} / ${S.need} claimed</div>`}
+    <div class="streakWeeks">${weeks.map((w, i) => `<span class="${i === wk ? "on" : i < wk ? "past" : ""}">Week ${i + 1}${i === 6 ? "+" : ""}<b>⭐ ${w}</b></span>`).join("")}</div></div>`;
+}
 function renderQuests() {
   const Q = PROFILE.quests; if (!Q) return;
   const ready = Q.list.filter(q => q.progress >= q.target && !q.claimed).length;
   el("questBadge").textContent = ready ? `(${ready})` : "";
-  el("questList").innerHTML = ogQuestHtml() + annQuestHtml() + Q.list.map((q, i) => {
+  el("questList").innerHTML = streakHtml(Q) + ogQuestHtml() + annQuestHtml() + Q.list.map((q, i) => {
     const pct = Math.round(100 * Math.min(1, q.progress / q.target)), done = q.progress >= q.target;
     const icon = q.kind === "mode" ? (q.mode.startsWith("grind") ? "🤖" : "📖") : QUEST_ICON[q.kind];
     return `<div class="card quest ${q.claimed ? "claimed" : done ? "ready" : ""}"><div class="questTop"><span class="platIcon">${icon}</span>
@@ -422,7 +440,10 @@ function renderQuests() {
   };
   document.querySelectorAll("[data-quest]").forEach(b => b.onclick = async () => {
     if (busy) return; busy = true;
-    try { const r = await api("questClaim", { i: +b.dataset.quest }); toast(`+${r.reward} points!`); playTone(990, 0.3, "triangle", 0.15); setProfile(r.me); }
+    try {
+      const r = await api("questClaim", { i: +b.dataset.quest }); toast(`+${r.reward} points!`); playTone(990, 0.3, "triangle", 0.15); setProfile(r.me);
+      if (r.streak) setTimeout(() => { toast(`🔥 ${r.streak.days} day streak! +${r.streak.pay} points`); playTone(1320, 0.3, "triangle", 0.15); }, 900);
+    }
     catch (e) { toast(e.message, true); } finally { busy = false; }
   });
   questClock();
@@ -483,6 +504,8 @@ function questClock() {
 setInterval(() => { questClock(); if (PROFILE && PROFILE.quests && Date.now() + clockSkew > PROFILE.quests.resetsAt + 2000 && !inGame) { PROFILE.quests.resetsAt = Infinity; api("me").then(setProfile).catch(() => {}); } }, 30000);
 
 // ---------------------------------------------------------------- Platinum tab
+// copies that haven't been saved by insurance yet (each copy can only be insured once)
+function freshCopies(k) { const have = (PROFILE.abilities || {})[k] || 0; return have - Math.min(have, (PROFILE.insd || {})[k] || 0); }
 function renderPlatinum() {
   const ab = PROFILE.abilities || {};
   const ids = Object.keys(PLATINUM).filter(id => ab[id] > 0);
@@ -492,7 +515,7 @@ function renderPlatinum() {
         ${have ? `<div class="small" style="color:#b9f2ff">💎 You own ${have} Platinum</div>` : ""}</div></div>
       <div class="small platBonus"><b style="color:#b9f2ff">💎 Platinum:</b> ${PLATINUM[id]}</div>
       <div class="row"><button type="button" data-plat="${id}">Risk 1 ${R.name}</button>
-        <button type="button" class="secondary insureBtn" data-plat-ins="${id}" ${(PROFILE.points || 0) < ECON.PLAT_INSURE ? "disabled" : ""} title="If it doesn't work, you keep your ${esc(R.name)}">🛡️ With insurance · ⭐ ${ECON.PLAT_INSURE.toLocaleString()}</button></div></div>`;
+        ${freshCopies(id) > 0 ? `<button type="button" class="secondary insureBtn" data-plat-ins="${id}" ${(PROFILE.points || 0) < ECON.PLAT_INSURE ? "disabled" : ""} title="If it doesn't work, you keep your ${esc(R.name)}. Each copy can only be insured once.">🛡️ With insurance · ⭐ ${ECON.PLAT_INSURE.toLocaleString()}</button>` : `<span class="muted small insureUsed">🛡️ Already insured once</span>`}</div></div>`;
   }).join("") : "<div class='card muted'>You don't have any abilities to risk yet. Get some from the Shop!</div>";
   document.querySelectorAll("[data-plat]").forEach(b => b.onclick = () => riskPlatinum(b.dataset.plat));
   document.querySelectorAll("[data-plat-ins]").forEach(b => b.onclick = () => riskPlatinum(b.dataset.platIns, true));
@@ -504,7 +527,7 @@ function renderPlatinum() {
         ${have ? `<div class="small" style="color:#7df9ff">🔷 You own ${have} Diamond</div>` : ""}</div></div>
       <div class="small platBonus"><b style="color:#7df9ff">🔷 Diamond:</b> ${DIAMOND[id]}</div>
       <div class="row"><button type="button" data-dia="${id}">Risk 1 Platinum ${R.name}</button>
-        <button type="button" class="secondary insureBtn" data-dia-ins="${id}" ${(PROFILE.points || 0) < ECON.DIA_INSURE ? "disabled" : ""} title="If it doesn't work, it stays Platinum">🛡️ With insurance · ⭐ ${ECON.DIA_INSURE.toLocaleString()}</button></div></div>`;
+        ${freshCopies("plat_" + id) > 0 ? `<button type="button" class="secondary insureBtn" data-dia-ins="${id}" ${(PROFILE.points || 0) < ECON.DIA_INSURE ? "disabled" : ""} title="If it doesn't work, it stays Platinum. Each copy can only be insured once.">🛡️ With insurance · ⭐ ${ECON.DIA_INSURE.toLocaleString()}</button>` : `<span class="muted small insureUsed">🛡️ Already insured once</span>`}</div></div>`;
   }).join("") : "<div class='card muted'>You don't have any Platinum abilities yet. Make one above first!</div>";
   document.querySelectorAll("[data-dia]").forEach(b => b.onclick = () => riskDiamond(b.dataset.dia));
   document.querySelectorAll("[data-dia-ins]").forEach(b => b.onclick = () => riskDiamond(b.dataset.diaIns, true));
@@ -786,7 +809,7 @@ function renderLeaders() {
   el("lbGrid").innerHTML = LB_BOARDS.map(([k, title, unit]) => {
     const rows = (LB.boards[k] || []);
     return `<div class="card"><h3 style="margin:0">${title}</h3><ol class="lbList">${rows.length ? rows.map((r, i) =>
-      `<li class="${r.username === mine ? "me" : ""}"><span>${i + 1}. ${esc(r.username)}</span><b>${unit === "level" ? "Level " + r.value : Number(r.value).toLocaleString()}</b></li>`).join("") : "<li class='muted'>Nobody yet</li>"}</ol></div>`;
+      `<li class="${r.username === mine ? "me" : ""}"><span>${i + 1}. ${esc(r.username)}${wussTag(r.wuss)}</span><b>${unit === "level" ? "Level " + r.value : Number(r.value).toLocaleString()}</b></li>`).join("") : "<li class='muted'>Nobody yet</li>"}</ol></div>`;
   }).join("");
   const f = LB.free || { allowed: 0, left: 0 };
   el("lbNote").innerHTML = (f.allowed ? `You were on the leaderboard at midnight: <b>${f.left}</b> of ${f.allowed} free pack${f.allowed === 1 ? "" : "s"} left (in the Shop). ` : "")
