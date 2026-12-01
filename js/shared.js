@@ -498,6 +498,7 @@ function unlocksAt(level) { return Object.entries(UNLOCKS).filter(([, u]) => u.a
 // ---- Level Maker (the World 4 reward). A level is a few settings packed into a share code (nothing is stored
 // unless someone publishes it). Both the site and the server use these, and the server always re-checks a code.
 const LMAKER = {
+  TOUR: 2,                 // the Level Maker tutorial version: everyone who hasn't watched this one sees it when they open the Level Maker
   TYPES: ["dodge", "catch", "boss"],
   LIMITS: { lanes: [3, 7], speed: [0.6, 1.4], waves: [3, 20], maxBalls: [1, 5], need: [3, 20], hp: [2, 15], bossWaves: [10, 40] },
   MODS: ["curve", "ghost", "bomb", "split", "glitch", "fake"],
@@ -633,7 +634,9 @@ function arenaShapesClean(x, end) {
     if (k === "o") return [t, i, k, int(v[3], 0, 100, 100)];
     if (k === "v" || k === "bb" || k === "bp") return [t, i, k, v[3] ? 1 : 0];      // show/hide, blocks balls, blocks walking
     return null;
-  }).filter(v => v && v[0] < end).sort((a, b) => a[0] - b[0]).slice(0, A.SHX);
+  }).filter(v => v && v[0] < end).sort((a, b) => a[0] - b[0])
+    .filter((v, k, a) => !a.some((w, j) => j > k && w[0] === v[0] && w[1] === v[1] && w[2] === v[2]))   // the same change twice at one moment: the last one counts
+    .slice(0, A.SHX);
   return { sh, shx };
 }
 // a shape at a moment (seconds into the level): where it is, its angle, and its look after the timeline changes

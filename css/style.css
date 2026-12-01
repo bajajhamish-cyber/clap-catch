@@ -795,3 +795,12 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 #makerModal .arPanel input.arNum { width: 72px !important; flex: 0 0 72px !important; min-width: 0; }
 #makerModal .arPanel .arChk input, #makerModal .arPanel .arChk { flex: none; }
 #makerModal .arPanel .arChk { width: auto; }
+#makerModal .arPanel label.arChk { justify-content: flex-start !important; gap: 6px; }
+#makerModal #tlBox input[type=color] { width: 46px !important; min-width: 46px; height: 30px; padding: 2px; flex: none !important; }
+#makerModal .arPanel .arChk { flex: 0 0 auto !important; width: auto !important; }
+#makerModal .arPanel .arChk input[type=checkbox] { width: auto !important; flex: none !important; margin: 0; }
+#makerModal .shxList { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+#makerModal .shxRow { flex-wrap: nowrap; gap: 8px; }
+#makerModal .shxRow select[data-shxi] { width: 96px; flex: none; }
+#makerModal .shxRow select[data-shxk] { width: 150px; flex: none; }
+#makerModal .shxRow [data-shxv] { flex: none; }

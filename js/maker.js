@@ -27,7 +27,8 @@ function makerShown() {
     el("mkDimFx").onchange = () => { try { localStorage.setItem("cc_dimfx", el("mkDimFx").checked ? "1" : "0"); } catch (e) {} };
   }
   mkUpdate(); mkTab(mkCur);
-  if (!mkDrafted) { mkDrafted = true; mkDraftsLoad(); }
+  // hasn't watched this version of the tutorial: it starts now (once your levels have loaded, so it can put yours back after)
+  if (!mkDrafted) { mkDrafted = true; mkDraftsLoad().then(makerTourFirstTime); } else makerTourFirstTime();
 }
 // ---------------------------------------------------------------- your levels (paid for, saved on the server)
 function mkDraftInit() {
@@ -399,7 +400,7 @@ function arPanShape(box) {
     <div class="arTabs">${Object.entries(ARENA.SH_KINDS).map(([k, n]) => `<button type="button" data-shk="${k}" class="${q.k === k ? "active" : ""}">${k === "t" ? "▲" : k === "s" ? "■" : "●"} ${n}</button>`).join("")}</div>
     <div class="row"><label class="arRow" style="flex:1"><span>Colour</span><input id="arShC" type="color" value="${q.c}"></label>${arRange("arShZ", "Size", 1, 16, 0.5, q.z, q.z)}</div>
     ${arRange("arShO", "Solid", 0, 100, 5, q.o, q.o + "%")}
-    <div class="row">${arCheck("arShOl", "Outline", !!q.ol)}${q.ol ? `<input id="arShOlC" type="color" value="${q.ol}" title="Outline colour">` : ""}</div>
+    <div class="arChecks">${arCheck("arShOl", "Outline", !!q.ol)}${q.ol ? `<label class="arRow"><span>Outline colour</span><input id="arShOlC" type="color" value="${q.ol}"></label>` : ""}</div>
     ${arRange("arShA", "Start angle", -180, 180, 5, q.a || 0, (q.a || 0) + "°")}
     <div class="arChecks">${arCheck("arShIv", "Starts invisible", q.iv, "Show it later with the Shapes row of the timeline")}${arCheck("arShBb", "Blocks balls", q.bb)}${arCheck("arShBp", "Blocks walking", q.bp, "You and enemies can't go through it")}</div>
     <div class="arSub">Moves <span class="muted small">(each stop: how long it takes to get there)</span></div>
@@ -407,7 +408,8 @@ function arPanShape(box) {
     <div class="row"><button type="button" class="secondary small" id="arShPath">${arMode === "shpath" ? "Adding stops…" : "Add stops on the board"}</button></div>
     <div class="arSub">Turns <span class="muted small">(degrees, and how long each takes)</span></div>
     <div class="arList">${turns.map((w, k) => `<div class="row"><input type="number" min="-1080" max="1080" step="15" value="${w[0]}" data-turnd="${k}" class="arNum">° in <input type="number" min="0.2" max="30" step="0.1" value="${w[1]}" data-turns="${k}" class="arNum"> s<button type="button" class="ghost small" data-turndel="${k}">✕</button></div>`).join("") || `<span class="muted small">It doesn't turn.</span>`}</div>
-    <div class="row"><button type="button" class="secondary small" id="arShTurn">+ Turn</button>${arCheck("arShLp", "Repeat", q.lp, "Moves go there and back, turns keep going round")}</div>
+    <div class="row"><button type="button" class="secondary small" id="arShTurn">+ Turn</button></div>
+    <div class="arChecks">${arCheck("arShLp", "Repeat (moves go there and back, turns keep going round)", q.lp)}</div>
     <div class="muted small">To change its colour, shape, how solid it is, show/hide it, or switch blocking on and off during the level, click the <b>Shapes</b> row of the timeline.</div>`;
   const on = (id, f) => { const x = el(id); if (x) x.oninput = x.onchange = f; };
   box.querySelectorAll("[data-shk]").forEach(b => b.onclick = () => { q.k = b.dataset.shk; arPanel(); arChanged(); });
@@ -471,7 +473,7 @@ function arRemove(P) {
     if (PH.g != null) { if (PH.g === di) delete PH.g; else if (PH.g > di) PH.g--; }
     PH.e.forEach(x => { x.pt = (x.pt || []).filter(d => d !== di).map(d => d > di ? d - 1 : d); if (x.a === "pat" && !x.pt.length) x.a = "you"; });
   }
-  if (P.kind === "shape") { AR.sh.splice(P.i, 1); AR.shx = AR.shx.filter(v => v[1] !== P.i).map(v => v[1] > P.i ? [v[0], v[1] - 1, v[2], v[3]] : v); if (tlSel && tlSel.kind === "shx") { tlSel = null; tlBoxShow(); } }
+  if (P.kind === "shape") { AR.sh.splice(P.i, 1); AR.shx = AR.shx.filter(v => v[1] !== P.i).map(v => v[1] > P.i ? [v[0], v[1] - 1, v[2], v[3]] : v); if (tlSel && tlSel.kind === "shx") { if (!shxAt(tlSel.t).length) tlSel = null; tlBoxShow(); } }
   arPick = null; arSetMode(null); arMenuHide(); arPanel(); mkUpdate();
 }
 function arDown(ev) {
@@ -628,14 +630,14 @@ function tlDown(ev) {
     if (!tlFxFits(f, -1)) return toast("Effects can't overlap (and flashes need a third of a second between them)", true);
     AR.fx.push(f); AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; tlBoxShow(); mkUpdate();
   }
-  if (row === 3) {                      // shape changes: for the selected shape
-    const hit = AR.shx.findIndex(v => Math.abs(x - tlX(v[0])) <= 7);
-    if (hit >= 0) { tlSel = { kind: "shx", i: hit }; tlDrag = { kind: "shx", i: hit, dx: x - tlX(AR.shx[hit][0]) }; tlBoxShow(); return tlDraw(); }
-    if (!(arPick && arPick.kind === "shape")) return toast("Select a shape first (⬚ Select, then click a shape)", true);
+  if (row === 3) {                      // shape changes: one diamond per moment, holding as many changes as you like
+    const hit = shxTimes().find(t => Math.abs(x - tlX(t)) <= 7);
+    if (hit != null) { tlSel = { kind: "shx", t: hit }; tlDrag = { kind: "shx", t: hit, dx: x - tlX(hit) }; tlBoxShow(); return tlDraw(); }
+    if (!AR.sh.length) return toast("Add a shape first (▲ Shape tool)", true);
     if (sec >= end) return toast("That's after the end of the level", true);
     if (AR.shx.length >= ARENA.SHX) return toast(`${ARENA.SHX} shape changes at most`, true);
-    const t = Math.round(sec * 2) / 2, now = arenaShapeAt(AR, arPick.i, t), v = [t, arPick.i, "v", now.v ? 0 : 1];
-    AR.shx.push(v); AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", i: AR.shx.indexOf(v) }; tlBoxShow(); mkUpdate();
+    const t = Math.round(sec * 2) / 2, i = arPick && arPick.kind === "shape" ? arPick.i : 0;
+    shxAdd(t, i); tlSel = { kind: "shx", t }; tlBoxShow(); mkUpdate();
   }
 }
 function tlMove(ev) {
@@ -649,8 +651,9 @@ function tlMove(ev) {
   } else if (tlDrag.kind === "fx") {
     const f = AR.fx[tlDrag.i], t = Math.max(0, Math.min(tlEnd() - f[2] / 1000, Math.round(tlSec(x - tlDrag.dx) * 10) / 10));
     if (tlFxFits([t, f[1], f[2]], tlDrag.i)) f[0] = t;                   // never onto another effect
-  } else if (tlDrag.kind === "shx") {
-    AR.shx[tlDrag.i][0] = Math.max(0, Math.min(tlEnd() - 0.5, Math.round(tlSec(x - tlDrag.dx) * 2) / 2));
+  } else if (tlDrag.kind === "shx") {             // the whole diamond moves (all its changes), but never onto another one
+    const t = Math.max(0, Math.min(tlEnd() - 0.5, Math.round(tlSec(x - tlDrag.dx) * 2) / 2));
+    if (t !== tlDrag.t && !shxTimes().includes(t)) { AR.shx.forEach(v => { if (v[0] === tlDrag.t) v[0] = t; }); tlDrag.t = t; tlSel = { kind: "shx", t }; }
   }
   tlDraw();
 }
@@ -659,7 +662,7 @@ function tlUp() {
   if (tlDrag.kind === "edge") { tlTrim(); }
   if (tlDrag.kind === "say") { const l = AR.say[tlDrag.i]; AR.say.sort((a, b) => a[0] - b[0]); tlSel = { kind: "say", i: AR.say.indexOf(l) }; }
   if (tlDrag.kind === "fx") { const f = AR.fx[tlDrag.i]; AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; }
-  if (tlDrag.kind === "shx") { const v = AR.shx[tlDrag.i]; AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", i: AR.shx.indexOf(v) }; }
+  if (tlDrag.kind === "shx") { AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", t: tlDrag.t }; tlBoxShow(); }
   tlDrag = null; tlBoxShow(); mkUpdate();
 }
 // does effect f fit (no overlap, flashes a third of a second apart), ignoring effect number skip?
@@ -698,12 +701,15 @@ function tlDraw() {
     c.fillStyle = f[1] === "f" && f[4] > "#999999" ? "#111" : "#fff"; c.font = "bold 11px Nunito, system-ui"; c.textAlign = "left"; c.fillText(f[1] === "f" ? "⚡" : "≋", x0 + 2, y0 + 25);
   });
   const shSel = arPick && arPick.kind === "shape" ? arPick.i : -1;
-  (AR.shx || []).forEach((v, i) => {               // shape changes: a diamond in that shape's colour
-    const x = tlX(v[0]), [y0, y1] = TL.ROW[3], y = (y0 + y1) / 2, sel = tlSel && tlSel.kind === "shx" && tlSel.i === i, q = AR.sh[v[1]];
-    c.globalAlpha = shSel < 0 || v[1] === shSel || sel ? 1 : 0.35;
-    c.fillStyle = q ? q.c : "#999"; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y); c.lineTo(x, y + 9); c.lineTo(x - 7, y); c.closePath(); c.fill();
-    c.strokeStyle = sel ? "#ffd54f" : "#fff"; c.lineWidth = sel ? 2.5 : 1; c.stroke();
-    c.fillStyle = "#cfd3dc"; c.font = "10px Nunito, system-ui"; c.textAlign = "left"; c.fillText(`${v[1] + 1}:${SHX_NAMES[v[2]]}`, x + 9, y + 14); c.globalAlpha = 1;
+  shxTimes().forEach(t => {                        // shape changes: one diamond per moment (in the colours of the shapes it changes)
+    const list = shxAt(t), x = tlX(t), [y0, y1] = TL.ROW[3], y = (y0 + y1) / 2, sel = tlSel && tlSel.kind === "shx" && tlSel.t === t;
+    const shapes = [...new Set(list.map(v => v[1]))];
+    c.globalAlpha = shSel < 0 || shapes.includes(shSel) || sel ? 1 : 0.35;
+    const dia = () => { c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 7, y); c.lineTo(x, y + 9); c.lineTo(x - 7, y); c.closePath(); };
+    shapes.slice(0, 4).forEach((i, k, a) => { const q = AR.sh[i]; c.save(); dia(); c.clip(); c.fillStyle = q ? q.c : "#999"; c.fillRect(x - 7 + 14 * k / a.length, y - 9, 14 / a.length + 0.5, 18); c.restore(); });
+    dia(); c.strokeStyle = sel ? "#ffd54f" : "#fff"; c.lineWidth = sel ? 2.5 : 1; c.stroke();
+    c.fillStyle = "#cfd3dc"; c.font = "10px Nunito, system-ui"; c.textAlign = "left";
+    c.fillText(list.length > 1 ? `${list.length} changes` : `${list[0][1] + 1}:${SHX_NAMES[list[0][2]]}`, x + 9, y + 14); c.globalAlpha = 1;
   });
   if (shSel < 0 && !(AR.shx || []).length) { const [y0] = TL.ROW[3]; c.fillStyle = "#596075"; c.font = "11px Nunito, system-ui"; c.textAlign = "left"; c.fillText("Select a shape, then click here to change it at that second", TL.X0 + 8, y0 + 24); }
   el("tlInfo").textContent = `${AR.ph.length}/${ARENA.PHASES} phases · ends at ${end}s (120s at most) · ${AR.say.length} lines · ${AR.fx.length} effects · ${(AR.shx || []).length} shape changes`;
@@ -748,22 +754,58 @@ function tlBoxShow() {
     el("tlFxTry").onclick = () => tlPreview(f);
     el("tlFxDel").onclick = () => { AR.fx.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
   } else if (tlSel.kind === "shx") {
-    const v = AR.shx[tlSel.i]; if (!v) { box.hidden = true; return; }
-    const val = v[2] === "c" ? `<input id="tlShxV" type="color" value="${v[3]}">`
-      : v[2] === "k" ? `<select id="tlShxV">${Object.entries(ARENA.SH_KINDS).map(([k, n]) => `<option value="${k}" ${v[3] === k ? "selected" : ""}>${n}</option>`).join("")}</select>`
-      : v[2] === "o" ? `<input id="tlShxV" type="range" min="0" max="100" step="5" value="${v[3]}"> <b id="tlShxVV">${v[3]}%</b>`
-      : v[2] === "v" ? `<select id="tlShxV"><option value="1" ${v[3] ? "selected" : ""}>Show</option><option value="0" ${v[3] ? "" : "selected"}>Hide</option></select>`
-      : `<select id="tlShxV"><option value="1" ${v[3] ? "selected" : ""}>On</option><option value="0" ${v[3] ? "" : "selected"}>Off</option></select>`;
-    box.innerHTML = `<div class="row"><b>At ${v[0]}s</b> <label>Shape <select id="tlShxI">${AR.sh.map((q, i) => `<option value="${i}" ${v[1] === i ? "selected" : ""}>Shape ${i + 1}</option>`).join("")}</select></label>
-      <label>Change <select id="tlShxK">${Object.entries(SHX_NAMES).map(([k, n]) => `<option value="${k}" ${v[2] === k ? "selected" : ""}>${n}</option>`).join("")}</select></label> to ${val}
-      <button type="button" class="secondary" id="tlShxDel">Delete</button></div>`;
-    const cur = arenaShapeAt(AR, v[1], v[0]) || {};
-    const defaults = { c: AR.sh[v[1]] ? AR.sh[v[1]].c : "#ffffff", k: "c", o: 50, v: cur.v ? 0 : 1, bb: cur.bb ? 0 : 1, bp: cur.bp ? 0 : 1 };
-    el("tlShxI").onchange = () => { v[1] = +el("tlShxI").value; mkUpdate(); };
-    el("tlShxK").onchange = () => { v[2] = el("tlShxK").value; v[3] = defaults[v[2]]; tlBoxShow(); mkUpdate(); };
-    el("tlShxV").oninput = el("tlShxV").onchange = () => { const x = el("tlShxV").value; v[3] = ["o", "v", "bb", "bp"].includes(v[2]) ? +x : x; if (el("tlShxVV")) el("tlShxVV").textContent = x + "%"; mkUpdate(); };
-    el("tlShxDel").onclick = () => { AR.shx.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
+    const t = tlSel.t, list = shxAt(t); if (!list.length) { box.hidden = true; return; }
+    const val = (v, k) => v[2] === "c" ? `<input type="color" data-shxv="${k}" value="${v[3]}">`
+      : v[2] === "k" ? `<select data-shxv="${k}">${Object.entries(ARENA.SH_KINDS).map(([q, n]) => `<option value="${q}" ${v[3] === q ? "selected" : ""}>${n}</option>`).join("")}</select>`
+      : v[2] === "o" ? `<input type="range" min="0" max="100" step="5" value="${v[3]}" data-shxv="${k}"> <b data-shxvv="${k}">${v[3]}%</b>`
+      : v[2] === "v" ? `<select data-shxv="${k}"><option value="1" ${v[3] ? "selected" : ""}>Show</option><option value="0" ${v[3] ? "" : "selected"}>Hide</option></select>`
+      : `<select data-shxv="${k}"><option value="1" ${v[3] ? "selected" : ""}>On</option><option value="0" ${v[3] ? "" : "selected"}>Off</option></select>`;
+    box.innerHTML = `<div class="row" style="justify-content:space-between"><b>Shape changes at ${t}s</b><span class="row"><button type="button" class="secondary" id="tlShxAdd">+ Add a change</button><button type="button" class="ghost" id="tlShxDelAll">Delete all</button></span></div>
+      <div class="shxList">${list.map((v, k) => `<div class="row shxRow"><select data-shxi="${k}">${AR.sh.map((q, i) => `<option value="${i}" ${v[1] === i ? "selected" : ""}>Shape ${i + 1}</option>`).join("")}</select>
+        <select data-shxk="${k}">${Object.entries(SHX_NAMES).map(([q, n]) => `<option value="${q}" ${v[2] === q ? "selected" : ""}>${n}</option>`).join("")}</select> to ${val(v, k)}
+        <button type="button" class="ghost small" data-shxdel="${k}" title="Remove this change">✕</button></div>`).join("")}</div>
+      <div class="muted small">Everything here happens at the same moment. Change as many shapes as you like, and more than one thing on each. Drag the diamond to move them all.</div>`;
+    const P = k => list[k];
+    // the same thing can't be changed twice for one shape at one moment: switching picks something it doesn't change yet
+    const freeFor = (i, skip, want) => { const used = list.filter(v => v !== skip && v[1] === i).map(v => v[2]); return !used.includes(want) ? want : ["v", "c", "o", "k", "bb", "bp"].find(q => !used.includes(q)); };
+    box.querySelectorAll("[data-shxi]").forEach(x => x.onchange = () => {
+      const v = P(+x.dataset.shxi), i = +x.value, k = freeFor(i, v, v[2]);
+      if (!k) { toast("That shape already has every kind of change here", true); return tlBoxShow(); }
+      v[1] = i; if (k !== v[2]) { v[2] = k; v[3] = shxDefault(v[0], i, k); } tlBoxShow(); mkUpdate();
+    });
+    box.querySelectorAll("[data-shxk]").forEach(x => x.onchange = () => {
+      const v = P(+x.dataset.shxk);
+      if (freeFor(v[1], v, x.value) !== x.value) { toast(`Shape ${v[1] + 1} already has a ${SHX_NAMES[x.value]} change here`, true); return tlBoxShow(); }
+      v[2] = x.value; v[3] = shxDefault(v[0], v[1], v[2]); tlBoxShow(); mkUpdate();
+    });
+    box.querySelectorAll("[data-shxv]").forEach(x => x.oninput = x.onchange = () => {
+      const k = +x.dataset.shxv, v = P(k); v[3] = ["o", "v", "bb", "bp"].includes(v[2]) ? +x.value : x.value;
+      const b = box.querySelector(`[data-shxvv="${k}"]`); if (b) b.textContent = x.value + "%"; mkUpdate();
+    });
+    box.querySelectorAll("[data-shxdel]").forEach(b => b.onclick = () => { const v = P(+b.dataset.shxdel); AR.shx.splice(AR.shx.indexOf(v), 1); if (!shxAt(t).length) tlSel = null; tlBoxShow(); mkUpdate(); });
+    el("tlShxAdd").onclick = () => {
+      if (AR.shx.length >= ARENA.SHX) return toast(`${ARENA.SHX} shape changes at most`, true);
+      const i = arPick && arPick.kind === "shape" ? arPick.i : list[list.length - 1][1];
+      shxAdd(t, i); tlBoxShow(); mkUpdate();
+    };
+    el("tlShxDelAll").onclick = () => { AR.shx = AR.shx.filter(v => v[0] !== t); tlSel = null; tlBoxShow(); mkUpdate(); };
   }
+}
+// ---- shape changes: the moments that have some, and the changes at one moment (in order)
+const shxTimes = () => [...new Set((AR.shx || []).map(v => v[0]))].sort((a, b) => a - b);
+const shxAt = t => (AR.shx || []).filter(v => v[0] === t);
+// a sensible new value: the opposite of what that shape has at that moment (or its colour)
+function shxDefault(t, i, k) {
+  const cur = arenaShapeAt(AR, i, Math.max(0, t - 0.01)) || {};
+  return { c: cur.c || "#ffffff", k: cur.k === "c" ? "s" : "c", o: cur.o > 50 ? 40 : 100, v: cur.v ? 0 : 1, bb: cur.bb ? 0 : 1, bp: cur.bp ? 0 : 1 }[k];
+}
+// add a change at moment t for shape i: something that shape doesn't have changed there yet
+function shxAdd(t, i) {
+  let used = shxAt(t).filter(v => v[1] === i).map(v => v[2]);
+  if (used.length >= 6) { i = AR.sh.findIndex((q, j) => shxAt(t).filter(v => v[1] === j).length < 6); if (i < 0) return toast("Every shape already has every kind of change here", true); used = shxAt(t).filter(v => v[1] === i).map(v => v[2]); }
+  const k = ["v", "c", "o", "k", "bb", "bp"].find(x => !used.includes(x));
+  const v = [t, i, k, shxDefault(t, i, k)];
+  AR.shx.push(v); AR.shx.sort((a, b) => a[0] - b[0]);
 }
 // show an effect on the editor's board for a moment
 function tlPreview(f) {
