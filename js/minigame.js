@@ -572,7 +572,7 @@ async function refreshMiniAdmin(d) {
   if (!sel.options.length) sel.innerHTML = MINI.ORDER.map(id => `<option value="${id}">${MINI.ICONS[id]} ${MINI.NAMES[id]}</option>`).join("");
   el("adminMiniCancel").hidden = !d.pending;
   el("adminMiniOffRow").hidden = !PROFILE.isOwner;        // only bajajhamish can switch it off and on
-  el("adminMiniNow").hidden = el("adminMiniNowNote").hidden = !PROFILE.isOwner;    // ...or change today's straight away
+  el("adminMiniNowBtn").hidden = el("adminMiniNowNote").hidden = !PROFILE.isOwner;    // ...or change today's straight away
   el("adminMiniOff").textContent = d.off ? "Turn the daily minigame back on" : "Turn the daily minigame off";
   el("adminMiniOff").className = d.off ? "" : "secondary";
   el("adminMiniOffNote").textContent = d.off ? `It's OFF${d.offBy ? ` (turned off by ${d.offBy})` : ""}: players see "switched off" and can't start one. Games already running finish normally.` : "";
@@ -583,7 +583,7 @@ el("adminMiniOff").onclick = async () => {
   try { const d = await api("miniOff", { off }); toast(off ? "Daily minigame switched off" : "Daily minigame is back on"); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
 };
 el("adminMiniSet").onclick = async () => { try { const d = await api("miniSet", { id: el("adminMiniPick").value }); toast(`Tomorrow's minigame: ${MINI.NAMES[d.tomorrow]}`); refreshMiniAdmin(); loadMiniInfo(); } catch (e) { toast(e.message, true); } };
-el("adminMiniNow").onclick = async () => {
+el("adminMiniNowBtn").onclick = async () => {
   const id = el("adminMiniPick").value;
   if (!confirm(`Switch TODAY's minigame to ${MINI.NAMES[id]} right now?\n\nEvery game of today's minigame stops straight away, and nobody gets points for it.`)) return;
   try { const d = await api("miniNow", { id }); toast(`Today's minigame is now ${MINI.NAMES[d.today]}${d.stopped ? ` (${d.stopped} player${d.stopped === 1 ? "" : "s"} stopped)` : ""}`); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
