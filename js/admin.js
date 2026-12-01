@@ -105,12 +105,18 @@ async function refreshAdmin() {
   try {
     const d = await api("adminLists");
     adminCfg = d.config;
-    const owner = d.role !== "helper";
+    const owner = d.role === "owner", secs = owner ? null : (PROFILE.adminMain || []), has = k => owner || secs.includes(k);
+    el("adminMiniCard").hidden = !has("mini");
     el("adminUpdateCard").hidden = !(owner && !adminCfg.update3);
-    el("adminCreatorCard").hidden = !(owner && adminCfg.update3);
-    el("adminEventCard").hidden = !owner;
-    el("adminLuckyLimit").textContent = owner ? "" : " You can give 1 a day, and not to yourself.";
-    if (owner && adminCfg.update3) creatorRows((await loadCreatorSkins()) || {});
+    el("adminCreatorCard").hidden = !(has("creator") && adminCfg.update3);
+    el("adminLuckyCard").hidden = !has("lucky");
+    el("adminNearCard").hidden = !has("near");
+    el("adminEventCard").hidden = !has("events");
+    el("adminSettingsCard").hidden = !has("settings");
+    el("adminBanCard").hidden = !has("bans");
+    const lm = PROFILE.luckyMax;
+    el("adminLuckyLimit").textContent = owner ? "" : lm ? ` You can give ${lm} a day, and not to yourself.` : " You can't give new ones right now.";
+    if (has("creator") && adminCfg.update3) creatorRows((await loadCreatorSkins()) || {});
     el("adminTeamBtn").textContent = adminCfg.antiTeaming ? "ON" : "OFF";
     const ev = adminCfg.event && adminCfg.event.until > Date.now() ? adminCfg.event : null;
     el("adminEventNow").innerHTML = ev ? `Now: <b>${EVENTS[ev.id].icon} ${EVENTS[ev.id].name}</b>, ${timeLeft(ev.until - Date.now())} left` : "No event on right now.";
@@ -151,20 +157,30 @@ function adminTab(name) {
 }
 // ---------------------------------------------------------------- bajajhamish's hidden Admins tab
 const TAB_NAMES = { main: "Main", ann: "Announcements", og: "OG skins", stats: "📊 Stats", wheel: "🎡 Wheel (hidden)", you: "You (hidden)" };
+const SEC_NAMES = { mini: "🎮 Daily minigame", creator: "Creator Pack skins", lucky: "🍀 Lucky next spin", near: "🎯 Near miss", events: "⏳ Limited-time events", settings: "⚙️ Game settings", bans: "⛔ Bans" };
 async function refreshAdmins() {
   const box = el("admList");
   let d; try { d = await api("adminsGet"); } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
   const boxes = (who, tabs) => d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admwho="${esc(who)}" value="${t}" ${tabs.includes(t) ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
+  // which parts of Main they get + how many free lucky spins a day (only matters when Main is ticked)
+  const secs = (who, main, lucky) => `<div class="admMain" data-admmainof="${esc(who)}"><div class="muted small">In Main they can use:</div><div class="admTabs">${(d.secs || []).map(k =>
+      `<label class="admTab"><input type="checkbox" data-admsec="${esc(who)}" value="${k}" ${main.includes(k) ? "checked" : ""}> ${SEC_NAMES[k] || k}</label>`).join("")}</div>
+      <label class="admTab small">Free lucky spins they can give a day: <input type="number" min="0" max="50" step="1" data-admlucky="${esc(who)}" value="${lucky}" style="width:60px"></label></div>`;
   let h = "";
   if (d.helper) h += `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(d.helper.username)}</b><span class="muted small">${d.helper.custom ? "tabs picked by you" : "normal kythor access (Main, Stats, Announcements after his quest)"}</span></div>
-      <div class="admTabs">${boxes(d.helper.username, d.helper.tabs)}</div>
+      <div class="admTabs">${boxes(d.helper.username, d.helper.tabs)}</div>${secs(d.helper.username, d.helper.main || [], d.helper.lucky ?? 1)}
       <div class="row"><button type="button" data-admsave="${esc(d.helper.username)}">Save</button>${d.helper.custom ? `<button type="button" class="secondary" id="admHelperReset">Back to normal</button>` : ""}</div></div>`;
   h += d.users.map(u => `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(u.username)}</b><button type="button" class="secondary" data-admremove="${esc(u.username)}">Remove admin</button></div>
-      <div class="admTabs">${boxes(u.username, u.tabs)}</div><div class="row"><button type="button" data-admsave="${esc(u.username)}">Save</button></div></div>`).join("");
+      <div class="admTabs">${boxes(u.username, u.tabs)}</div>${secs(u.username, u.main || [], u.lucky ?? 1)}<div class="row"><button type="button" data-admsave="${esc(u.username)}">Save</button></div></div>`).join("");
   box.innerHTML = h || `<div class="muted small">No other admins yet.</div>`;
   el("admNewTabs").innerHTML = d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admnew value="${t}" ${t === "main" ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
   const tabsOf = who => [...document.querySelectorAll(`[data-admwho="${CSS.escape(who)}"]`)].filter(c => c.checked).map(c => c.value);
-  document.querySelectorAll("[data-admsave]").forEach(b => b.onclick = () => admSet({ username: b.dataset.admsave, tabs: tabsOf(b.dataset.admsave) }, `Saved ${b.dataset.admsave}'s tabs`));
+  const secsOf = who => [...document.querySelectorAll(`[data-admsec="${CSS.escape(who)}"]`)].filter(c => c.checked).map(c => c.value);
+  const luckyOf = who => { const i = document.querySelector(`[data-admlucky="${CSS.escape(who)}"]`); return i ? Math.max(0, Math.min(50, Math.floor(+i.value || 0))) : 1; };
+  // the Main sections only show while Main is ticked
+  const syncMain = who => { const m = document.querySelector(`[data-admwho="${CSS.escape(who)}"][value="main"]`), b = document.querySelector(`[data-admmainof="${CSS.escape(who)}"]`); if (b) b.hidden = !(m && m.checked); };
+  document.querySelectorAll("[data-admmainof]").forEach(b => { syncMain(b.dataset.admmainof); const m = document.querySelector(`[data-admwho="${CSS.escape(b.dataset.admmainof)}"][value="main"]`); if (m) m.onchange = () => syncMain(b.dataset.admmainof); });
+  document.querySelectorAll("[data-admsave]").forEach(b => b.onclick = () => { const w = b.dataset.admsave; admSet({ username: w, tabs: tabsOf(w), main: secsOf(w), lucky: luckyOf(w) }, `Saved ${w}'s tabs`); });
   document.querySelectorAll("[data-admremove]").forEach(b => b.onclick = () => { if (confirm(`Take away all of ${b.dataset.admremove}'s admin tabs?`)) admSet({ username: b.dataset.admremove, tabs: [] }, `${b.dataset.admremove} isn't an admin any more`); });
   const r = el("admHelperReset"); if (r) r.onclick = () => admSet({ helperDefault: true }, "kythor is back to normal");
 }

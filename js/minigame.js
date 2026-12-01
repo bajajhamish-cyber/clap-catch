@@ -58,7 +58,7 @@ async function playMini() {
     else if (m.today === "clicker") key = m.clicker.key;
     else key = (await api("miniMatch", { mode: m.today })).key;
     await joinMini(key);
-  } catch (e) { toast(e.message, true); showScreen("menuScreen"); }
+  } catch (e) { toast(e.message, true); showScreen("menuScreen"); if (/today's minigame/.test(e.message)) loadMiniInfo(); }   // it was switched: show the new one
   finally { busy = false; }
 }
 
@@ -67,7 +67,7 @@ function joinMini(key) {
   return new Promise(async (resolve, reject) => {
     let settled = false;
     const tok = await token();
-    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 };
+    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 }; mgRtt = []; mgProbed = false;
     mgPaused = false;
     const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok));
     ws.onmessage = ev => {
@@ -93,9 +93,15 @@ function joinMini(key) {
   });
 }
 function mgSend(o) { if (MG_SOCK && MG_SOCK.readyState === 1) MG_SOCK.send(JSON.stringify(o)); }
+let mgRtt = [], mgProbed = false;                              // round trips (ms), worked out from your own key presses
+const mgRttNow = () => { if (!mgRtt.length) return 120; const o = mgRtt.slice().sort((a, b) => a - b); return o[o.length >> 1]; };
 function mgApply(st) {
-  MG = st;
+  MG = st; st._at = performance.now();
+  const p = st.players && st.players[me.id], sent = p && p.q != null && p.q === mgQ ? mgSent[p.q] : null;
+  if (sent != null) { const r = st._at - sent - (p.e || 0); if (r >= 0 && r < 2000) { mgRtt.push(r); if (mgRtt.length > 15) mgRtt.shift(); } }
   mgCheckMe(st);
+  // never pressed a key yet? send your (still) direction once, so we can time the round trip (one tiny message a game)
+  if (!mgRtt.length && !mgProbed && p && st.mini !== "duel" && st.mini !== "clicker" && mgCanMove(st, p)) { mgProbed = true; mgSetDir(mgDir.x, mgDir.y); }
   mgOffsets.push(st.now - Date.now()); if (mgOffsets.length > 25) mgOffsets.shift();
   mgOverlay();
 }
@@ -263,9 +269,28 @@ function mgPos(id, p, dt, speed) {
     }
     return out;
   }
-  d.x += (p.x - d.x) * Math.min(1, dt * 14); d.y += (p.y - d.y) * Math.min(1, dt * 14);
-  if (Math.hypot(p.x - d.x, p.y - d.y) > 120) { d.x = p.x; d.y = p.y; }
+  if (id === me.id && (mgFix.x || mgFix.y)) { d.x += mgFix.x; d.y += mgFix.y; mgFix = { x: 0, y: 0 }; }     // game over: ease your own cube home too
+  // everyone else: the server's spot is a little old by the time you see it, and your own cube is drawn a little
+  // ahead. So carry them on the way they're going (m) by that much time, then ease out any difference.
+  const at = mgAhead(p, MG);
+  if (d.sx !== p.x || d.sy !== p.y || d.sm !== p.m || d.st !== MG._at) {        // a new update: start easing from where they're drawn now
+    if (d.ax != null) { d.ox = d.ax + d.ox - at.x; d.oy = d.ay + d.oy - at.y; } else { d.ox = d.x - at.x; d.oy = d.y - at.y; }
+    d.sx = p.x; d.sy = p.y; d.sm = p.m; d.st = MG._at;
+  }
+  if (Math.hypot(d.ox, d.oy) > 120) { d.ox = 0; d.oy = 0; }         // too far: jump
+  const k = Math.exp(-dt * 12); d.ox *= k; d.oy *= k;
+  d.ax = at.x; d.ay = at.y; d.x = at.x + d.ox; d.y = at.y + d.oy;
   return d;
+}
+const mgSpeedOf = (st, p) => st.mini === "tag" ? (p.b ? (p.it ? 282 : 252) : p.it ? 310 : 285) : 290;     // same as the server
+function mgAhead(p, st) {                  // where someone is "now" from your point of view
+  if (p.m == null || p.m === 4 || !p.a || p.l || p.fz || !(st.state === "play" || (st.mini === "ultra" && st.state === "lobby"))) return { x: p.x, y: p.y };
+  const mx = Math.floor(p.m / 3) - 1, my = p.m % 3 - 1, l = Math.hypot(mx, my) || 1;
+  const secs = Math.min(0.35, (performance.now() - (st._at || performance.now()) + mgRttNow()) / 1000), v = mgSpeedOf(st, p) * secs, b = mgWalls(st);
+  const o = { x: Math.min(b.x1, Math.max(b.x0, p.x + mx / l * v)), y: Math.min(b.y1, Math.max(b.y0, p.y + my / l * v)) };
+  const B = st.mini === "ultra" && st.boss;
+  if (B) { const dx = o.x - B.x, dy = o.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min && r) { o.x = B.x + dx * min / r; o.y = B.y + dy * min / r; } }
+  return o;
 }
 function mgCube(c, p, x, y, s, mine, t) {
   c.save();
@@ -321,6 +346,10 @@ function drawTag(c, dt) {
     if (p.it) {
       c.save(); c.globalAlpha = 0.55; c.fillStyle = "#6ee76e"; c.fillRect(d.x - 15, d.y - 15, 30, 30); c.restore();
       c.font = "700 11px system-ui, sans-serif"; c.fillStyle = "#0b2"; c.textAlign = "center"; c.fillText(p.f ? "IT 👑" : "IT", d.x, d.y + 30);
+    }
+    if (p.fz && st.state === "play") {        // just tagged (or just started): can't move or tag yet
+      c.save(); c.strokeStyle = "#8fd3ff"; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(d.x - 19, d.y - 19, 38, 38); c.restore();
+      c.font = "600 10px system-ui, sans-serif"; c.fillStyle = "#8fd3ff"; c.textAlign = "center"; c.fillText("frozen", d.x, d.y + (p.it ? 42 : 30));
     }
   };
   all.forEach(([id, p]) => { if (id !== me.id && !p.l) draw(id, p); });
@@ -536,6 +565,7 @@ async function refreshMiniAdmin(d) {
   if (!sel.options.length) sel.innerHTML = MINI.ORDER.map(id => `<option value="${id}">${MINI.ICONS[id]} ${MINI.NAMES[id]}</option>`).join("");
   el("adminMiniCancel").hidden = !d.pending;
   el("adminMiniOffRow").hidden = !PROFILE.isOwner;        // only bajajhamish can switch it off and on
+  el("adminMiniNow").hidden = el("adminMiniNowNote").hidden = !PROFILE.isOwner;    // ...or change today's straight away
   el("adminMiniOff").textContent = d.off ? "Turn the daily minigame back on" : "Turn the daily minigame off";
   el("adminMiniOff").className = d.off ? "" : "secondary";
   el("adminMiniOffNote").textContent = d.off ? `It's OFF${d.offBy ? ` (turned off by ${d.offBy})` : ""}: players see "switched off" and can't start one. Games already running finish normally.` : "";
@@ -546,6 +576,11 @@ el("adminMiniOff").onclick = async () => {
   try { const d = await api("miniOff", { off }); toast(off ? "Daily minigame switched off" : "Daily minigame is back on"); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
 };
 el("adminMiniSet").onclick = async () => { try { const d = await api("miniSet", { id: el("adminMiniPick").value }); toast(`Tomorrow's minigame: ${MINI.NAMES[d.tomorrow]}`); refreshMiniAdmin(); loadMiniInfo(); } catch (e) { toast(e.message, true); } };
+el("adminMiniNow").onclick = async () => {
+  const id = el("adminMiniPick").value;
+  if (!confirm(`Switch TODAY's minigame to ${MINI.NAMES[id]} right now?\n\nEvery game of today's minigame stops straight away, and nobody gets points for it.`)) return;
+  try { const d = await api("miniNow", { id }); toast(`Today's minigame is now ${MINI.NAMES[d.today]}${d.stopped ? ` (${d.stopped} player${d.stopped === 1 ? "" : "s"} stopped)` : ""}`); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
+};
 el("adminMiniCancel").onclick = async () => { try { await api("miniCancel"); toast("Cancelled: back to the normal order"); refreshMiniAdmin(); loadMiniInfo(); } catch (e) { toast(e.message, true); } };
 
 // ---------------------------------------------------------------- admin (L-I-O): sure thing

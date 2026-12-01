@@ -426,8 +426,9 @@
   <div class="card" id="adminMiniCard">
     <h3 style="margin-top:0">🎮 Daily minigame</h3>
     <div id="adminMiniNow" class="small"></div>
-    <div class="row"><select id="adminMiniPick"></select><button type="button" id="adminMiniSet">Make it tomorrow's</button><button type="button" class="secondary" id="adminMiniCancel" hidden>Cancel</button></div>
+    <div class="row"><select id="adminMiniPick"></select><button type="button" id="adminMiniSet">Make it tomorrow's</button><button type="button" class="danger" id="adminMiniNow" hidden>Switch to it now</button><button type="button" class="secondary" id="adminMiniCancel" hidden>Cancel</button></div>
     <div class="muted small">It changes at midnight (Canberra time). Picking one makes the list jump to it tomorrow and carry on in order from there. You can cancel it any time before midnight.</div>
+    <div class="muted small" id="adminMiniNowNote" hidden><b>Switch to it now</b> changes today's minigame straight away. Every game of the old one stops, and nobody gets points for it (an Idle Clicker's squares are wiped and nobody wins it today). The list carries on in order from the new one.</div>
     <div class="row" id="adminMiniOffRow" style="margin-top:8px" hidden><button type="button" class="secondary" id="adminMiniOff">Turn the daily minigame off</button></div>
     <div id="adminMiniOffNote" class="small" style="color:#ffb86b"></div>
   </div>
@@ -441,13 +442,13 @@
     <div class="muted small">Upload a picture for each skin (PNG or JPG). It's shrunk to fit the character. Players who beat World 3 can roll them.</div>
     <div id="adminCreatorRows"></div>
   </div>
-  <div class="card">
+  <div class="card" id="adminLuckyCard">
     <h3 style="margin-top:0">🍀 Lucky next spin</h3>
     <div class="muted small">Their next ability or skin pack gives the rarest item in it. They aren't told.<span id="adminLuckyLimit"></span></div>
     <div class="row"><input id="adminLuckyUser" placeholder="Username" maxlength="16"><button type="button" id="adminLuckyBtn">Give lucky spin</button></div>
     <div id="adminLuckyList" class="small"></div>
   </div>
-  <div class="card">
+  <div class="card" id="adminNearCard">
     <h3 style="margin-top:0">🎯 Near miss next spin</h3>
     <div class="muted small">On their next pack, the rarest item in it lands right next to theirs (one side, or both sides for a double).
       Whatever they actually get is still rolled normally (or the rarest, if they also have a lucky spin). They aren't told.</div>
@@ -468,7 +469,7 @@
       <button type="button" id="adminEventStop" class="secondary">Stop</button>
     </div>
   </div>
-  <div class="card">
+  <div class="card" id="adminSettingsCard">
     <h3 style="margin-top:0">⚙️ Game settings</h3>
     <div class="row" style="justify-content:space-between">
       <div><b>Anti-teaming</b><div class="muted small">Same people in 3 matchmade games in a row → kept apart for the next 3.</div></div>
@@ -489,7 +490,7 @@
       </div>
     </div>
   </div>
-  <div class="card">
+  <div class="card" id="adminBanCard">
     <h3 style="margin-top:0">⛔ Bans (30 minutes)</h3>
     <div class="row"><input id="adminBanUser" placeholder="Username" maxlength="16"><button type="button" id="adminBanBtn" style="background:#c62828">Ban 30 min</button></div>
     <div id="adminBanList" class="small"></div>
