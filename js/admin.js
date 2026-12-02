@@ -85,7 +85,7 @@ function shrinkImage(file, size) {
 
 // which admin tabs this admin has (bajajhamish: all of them; others: what he gave them in the Admins tab)
 const myTabs = () => (PROFILE && PROFILE.adminTabs) || [];
-let hiddenOpen = false;                                 // L, I, O shows the hidden tabs; L, I, O again hides them
+let hiddenOpen = false;                                 // L, I, O (bajajhamish) or H, I, D (other admins) shows the hidden tabs; again hides them
 function showAdminTabs() {
   const t = myTabs();
   el("mainTabBtn").hidden = !t.includes("main");
@@ -380,7 +380,8 @@ document.addEventListener("keydown", e => {
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   secretKeys = (secretKeys + e.key.toLowerCase()).slice(-3);
-  if (secretKeys === "lio") { hiddenOpen = !hiddenOpen; secretKeys = ""; showAdminTabs(); }
+  // bajajhamish: L I O. Everyone else with a hidden tab: H I D.
+  if (secretKeys === (PROFILE.isOwner ? "lio" : "hid")) { hiddenOpen = !hiddenOpen; secretKeys = ""; showAdminTabs(); }
 });
 
 // ---------------------------------------------------------------- OG skins (pictures for doom, kythor, cookie_clicker, imsmaat)
