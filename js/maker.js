@@ -148,20 +148,21 @@ el("mkPublish").onclick = async () => {
 
 async function mkLoad() {
   try { mkData = await api("lvlList"); } catch (e) { toast(e.message, true); return; }
-  const liked = new Set(mkData.liked || []), admin = PROFILE && PROFILE.isAdmin, picker = admin && (PROFILE.adminRole === "owner" || PROFILE.adminRole === "helper");
+  const liked = new Set(mkData.liked || []), admin = PROFILE && PROFILE.isAdmin, picker = admin && (PROFILE.isOwner || (PROFILE.picksMax || 0) > 0);
   const row = (x, mine) => `<div class="mkRow"><span class="mkName"><b>${esc(x.name)}</b> <span class="muted small">${mine ? "" : `by ${esc(x.by)} · `}${x.type || ""}${mine ? "" : ` · ${x.likes} like${x.likes === 1 ? "" : "s"} · ${x.plays} play${x.plays === 1 ? "" : "s"}`}</span></span>
     <button type="button" data-mkplay="${esc(x.id)}">Play</button>
     ${mine ? "" : `<button type="button" class="secondary" data-mklike="${esc(x.id)}" ${liked.has(x.id) || x.by === PROFILE.username ? "disabled" : ""}>${liked.has(x.id) ? "♥ Liked" : "♥ Like"}</button>`}
     <button type="button" class="secondary" data-mkcopy="${esc(x.id)}">Copy code</button>
     ${mine || admin ? `<button type="button" class="secondary" data-mkdel="${esc(x.id)}">Delete</button>` : ""}</div>`;
   const all = {}; [...(mkData.mine || []), ...(mkData.top || []), ...(mkData.newest || [])].forEach(x => all[x.id] = Object.assign({}, all[x.id], x));
-  const P = mkData.picks || { owner: [], helper: [] }, role = PROFILE.adminRole === "helper" ? "helper" : "owner";
-  const mySide = picker ? P[role] : [], picked = new Set(mySide.map(x => x.id));
+  const P = Object.assign({ owner: [], helper: [], others: {} }, mkData.picks || {}), role = PROFILE.isOwner ? "owner" : PROFILE.adminRole === "helper" ? "helper" : "other";
+  const mySide = !picker ? [] : role === "other" ? (P.others[PROFILE.uid] || []) : P[role], picked = new Set(mySide.map(x => x.id));
+  const myMax = PROFILE.isOwner ? LMAKER.PICKS.owner : PROFILE.picksMax || 0;
   const pickBtn = x => picker ? `<button type="button" class="secondary" data-mkpick="${esc(x.id)}" data-on="${picked.has(x.id) ? 0 : 1}">${picked.has(x.id) ? "Unpick" : "⭐ Pick"}</button>` : "";
-  const picks = [...P.owner.map(x => Object.assign({ who: "bajajhamish" }, x)), ...P.helper.map(x => Object.assign({ who: "kythor" }, x))];
+  const picks = [...P.owner.map(x => Object.assign({}, x, { who: "bajajhamish" })), ...P.helper.map(x => Object.assign({}, x, { who: "kythor" })), ...Object.values(P.others).flat().map(x => Object.assign({ who: "an admin" }, x))];
   picks.forEach(x => all[x.id] = Object.assign({ likes: 0, plays: 0 }, x, all[x.id]));
   el("mkPicks").innerHTML = picks.map(x => row(all[x.id]).replace('<span class="muted small">', `<span class="muted small">${esc(x.who)}'s pick · `).replace("</div>", pickBtn(x) + "</div>")).join("") || "<div class='muted small'>Nothing picked yet.</div>";
-  if (admin) el("mkPicks").insertAdjacentHTML("beforeend", `<div class="muted small">You have ${mySide.length}/${role === "owner" ? LMAKER.PICKS.owner : LMAKER.PICKS.helper} picks. Use ⭐ Pick on any level below.</div>`);
+  if (picker) el("mkPicks").insertAdjacentHTML("beforeend", `<div class="muted small">You have ${mySide.length}/${myMax} picks. Use ⭐ Pick on any level below.</div>`);
   const withPick = x => row(x).replace(/<\/div>$/, pickBtn(x) + "</div>");
   el("mkTop").innerHTML = (mkData.top || []).map(withPick).join("") || "<div class='muted small'>No levels yet. Be the first!</div>";
   el("mkNew").innerHTML = (mkData.newest || []).map(withPick).join("") || "<div class='muted small'>No levels yet.</div>";
@@ -307,6 +308,8 @@ function arPanLevel(box) {
     ${arRange("arL", "Lives", 1, 5, 1, AR.l, AR.l)}
     ${arRange("arSp", "Ball speed", 60, 160, 10, Math.round(AR.sp * 100), "×" + AR.sp.toFixed(1))}
     <label class="arRow"><span>Intro line</span><input id="arIntro" maxlength="60" placeholder="Welcome to my level!" value="${escHtml(AR.i || "")}"></label>
+    <label class="arRow"><span>Moving</span><select id="arMv"><option value="">W / S along the arrows</option><option value="h">W A S D: hop to the nearest dot that way</option></select></label>
+    ${AR.mv === "h" ? `<div class="muted small">Hop levels don't use arrows: W goes to the nearest dot above you, D to the nearest one on the right, and so on. Shapes that block walking still block hops.</div>` : ""}
     ${arCheck("arEp", "Players can see where enemies walk", AR.ep)}
     <label class="arRow"><span>Background (phase ${arPh + 1})</span><span class="row"><input id="arBg" type="color" value="${PH.bg || ARENA.BG}"><button type="button" class="ghost small" id="arBgReset">Default</button></span></label>
     <details class="arMore"><summary>Remix another level</summary>
@@ -325,6 +328,8 @@ function arPanLevel(box) {
   el("arL").oninput = () => { AR.l = +el("arL").value; el("arLV").textContent = AR.l; arChanged(); };
   el("arSp").oninput = () => { AR.sp = +el("arSp").value / 100; el("arSpV").textContent = "×" + AR.sp.toFixed(1); arChanged(); };
   el("arIntro").oninput = () => { AR.i = cleanChat(el("arIntro").value); arChanged(); };
+  el("arMv").value = AR.mv === "h" ? "h" : "";
+  el("arMv").onchange = () => { if (el("arMv").value === "h") AR.mv = "h"; else delete AR.mv; arPanLevel(box); arChanged(); };
   el("arEp").onchange = () => { if (el("arEp").checked) AR.ep = 1; else delete AR.ep; arChanged(); };
   el("arBg").oninput = () => { PH.bg = el("arBg").value; arChanged(); };
   el("arBgReset").onclick = () => { delete PH.bg; el("arBg").value = ARENA.BG; arChanged(); };
@@ -572,7 +577,7 @@ function arUp(ev) {
 //  The timeline: phases (row 1), speech (row 2), flashes/shakes (row 3).
 //  120 seconds across. Click to add or pick, drag to move.
 // ======================================================================
-const TL = { X0: 70, W: 880, ROW: [[26, 66], [76, 116], [126, 166], [176, 216]], H: 236 }, TL_SEC = TL.W / ARENA.MAX_SEC;
+const TL = { X0: 70, W: 880, ROW: [[26, 66], [76, 116], [126, 166], [176, 216], [226, 266]], H: 286 }, TL_SEC = TL.W / ARENA.MAX_SEC;
 const SHX_NAMES = { c: "Colour", k: "Shape", o: "Solid %", v: "Visible", bb: "Blocks balls", bp: "Blocks walking" };
 let tlSel = null, tlDrag = null;
 const tlX = sec => TL.X0 + sec * TL_SEC, tlSec = x => Math.max(0, Math.min(ARENA.MAX_SEC, (x - TL.X0) / TL_SEC));
@@ -597,7 +602,9 @@ function tlInit() {
     AR.ph.splice(arPh, 1); AR.ph[0].tr = "none"; tlTrim(); arUsePhase(Math.min(arPh, AR.ph.length - 1)); tlSel = null; tlBoxShow(); mkUpdate();
   };
 }
-function tlTrim() { const end = tlEnd(); AR.say = AR.say.filter(l => l[0] < end); AR.fx = AR.fx.filter(f => f[0] < end); AR.shx = (AR.shx || []).filter(v => v[0] < end); }
+function tlTrim() { const end = tlEnd(); AR.say = AR.say.filter(l => l[0] < end); AR.fx = AR.fx.filter(f => f[0] < end); AR.shx = (AR.shx || []).filter(v => v[0] < end); AR.fl = (AR.fl || []).filter(f => f[0] < end).map(f => [f[0], Math.min(f[1], Math.round((end - f[0]) * 10) / 10)]); }
+// flipped controls (row 5): bars that never overlap
+function tlFlFits(f, skip) { return f[1] > 0 && (AR.fl || []).every((g, i) => i === skip || f[0] + f[1] <= g[0] || f[0] >= g[0] + g[1]); }
 function tlPoint(ev) { const r = el("tlCanvas").getBoundingClientRect(); return [(ev.clientX - r.left) * 960 / r.width, (ev.clientY - r.top) * TL.H / r.height]; }
 function tlRowAt(y) { return TL.ROW.findIndex(([a, b]) => y >= a - 4 && y <= b + 4); }
 function tlDown(ev) {
@@ -630,6 +637,17 @@ function tlDown(ev) {
     if (!tlFxFits(f, -1)) return toast("Effects can't overlap (and flashes need a third of a second between them)", true);
     AR.fx.push(f); AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; tlBoxShow(); mkUpdate();
   }
+  if (row === 4) {                      // flipped controls
+    AR.fl = AR.fl || [];
+    const hit = AR.fl.findIndex(f => x >= tlX(f[0]) - 3 && x <= tlX(f[0] + f[1]) + 3);
+    if (hit >= 0) { tlSel = { kind: "fl", i: hit }; tlDrag = { kind: "fl", i: hit, dx: x - tlX(AR.fl[hit][0]) }; tlBoxShow(); return tlDraw(); }
+    if (sec >= end) return toast("That's after the end of the level", true);
+    if (AR.fl.length >= ARENA.FL) return toast(`${ARENA.FL} flips at most`, true);
+    const t = Math.round(sec * 2) / 2, f = [t, Math.min(3, Math.round((end - t) * 10) / 10)];
+    if (!tlFlFits(f, -1)) return toast("Flips can't overlap", true);
+    AR.fl.push(f); AR.fl.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fl", i: AR.fl.indexOf(f) }; tlBoxShow(); mkUpdate();
+    return;
+  }
   if (row === 3) {                      // shape changes: one diamond per moment, holding as many changes as you like
     const hit = shxTimes().find(t => Math.abs(x - tlX(t)) <= 7);
     if (hit != null) { tlSel = { kind: "shx", t: hit }; tlDrag = { kind: "shx", t: hit, dx: x - tlX(hit) }; tlBoxShow(); return tlDraw(); }
@@ -651,6 +669,9 @@ function tlMove(ev) {
   } else if (tlDrag.kind === "fx") {
     const f = AR.fx[tlDrag.i], t = Math.max(0, Math.min(tlEnd() - f[2] / 1000, Math.round(tlSec(x - tlDrag.dx) * 10) / 10));
     if (tlFxFits([t, f[1], f[2]], tlDrag.i)) f[0] = t;                   // never onto another effect
+  } else if (tlDrag.kind === "fl") {
+    const f = AR.fl[tlDrag.i], t = Math.max(0, Math.min(tlEnd() - f[1], Math.round(tlSec(x - tlDrag.dx) * 10) / 10));
+    if (tlFlFits([t, f[1]], tlDrag.i)) f[0] = t;
   } else if (tlDrag.kind === "shx") {             // the whole diamond moves (all its changes), but never onto another one
     const t = Math.max(0, Math.min(tlEnd() - 0.5, Math.round(tlSec(x - tlDrag.dx) * 2) / 2));
     if (t !== tlDrag.t && !shxTimes().includes(t)) { AR.shx.forEach(v => { if (v[0] === tlDrag.t) v[0] = t; }); tlDrag.t = t; tlSel = { kind: "shx", t }; }
@@ -662,6 +683,7 @@ function tlUp() {
   if (tlDrag.kind === "edge") { tlTrim(); }
   if (tlDrag.kind === "say") { const l = AR.say[tlDrag.i]; AR.say.sort((a, b) => a[0] - b[0]); tlSel = { kind: "say", i: AR.say.indexOf(l) }; }
   if (tlDrag.kind === "fx") { const f = AR.fx[tlDrag.i]; AR.fx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fx", i: AR.fx.indexOf(f) }; }
+  if (tlDrag.kind === "fl") { const f = AR.fl[tlDrag.i]; AR.fl.sort((a, b) => a[0] - b[0]); tlSel = { kind: "fl", i: AR.fl.indexOf(f) }; }
   if (tlDrag.kind === "shx") { AR.shx.sort((a, b) => a[0] - b[0]); tlSel = { kind: "shx", t: tlDrag.t }; tlBoxShow(); }
   tlDrag = null; tlBoxShow(); mkUpdate();
 }
@@ -675,9 +697,9 @@ function tlDraw() {
   const c = cv.getContext("2d"), end = tlEnd(), st = tlStarts();
   c.clearRect(0, 0, 960, TL.H);
   c.font = "bold 12px Nunito, system-ui"; c.textAlign = "left"; c.fillStyle = "#9aa3b5";
-  ["Phases", "Speech", "Effects", "Shapes"].forEach((n, i) => c.fillText(n, 8, TL.ROW[i][0] + 24));
-  for (let s = 0; s <= ARENA.MAX_SEC; s += 10) { c.fillStyle = "#596075"; c.textAlign = "center"; c.fillText(s + "s", tlX(s), 14); c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(tlX(s), 20, 1, 200); }
-  c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(tlX(end), 20, tlX(ARENA.MAX_SEC) - tlX(end), 200);      // after the end
+  ["Phases", "Speech", "Effects", "Shapes", "Controls"].forEach((n, i) => c.fillText(n, 8, TL.ROW[i][0] + 24));
+  for (let s = 0; s <= ARENA.MAX_SEC; s += 10) { c.fillStyle = "#596075"; c.textAlign = "center"; c.fillText(s + "s", tlX(s), 14); c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(tlX(s), 20, 1, 250); }
+  c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(tlX(end), 20, tlX(ARENA.MAX_SEC) - tlX(end), 250);      // after the end
   AR.ph.forEach((q, i) => {
     const x0 = tlX(st[i]), x1 = tlX(st[i] + q.d), [y0, y1] = TL.ROW[0];
     c.fillStyle = ["#3949ab", "#00897b", "#8e24aa"][i]; c.globalAlpha = i === arPh ? 1 : 0.55; c.beginPath(); c.roundRect(x0 + 1, y0, x1 - x0 - 2, y1 - y0, 6); c.fill(); c.globalAlpha = 1;
@@ -687,7 +709,7 @@ function tlDraw() {
     if (i > 0) { c.font = "11px Nunito, system-ui"; c.fillText(TR_NAMES[q.tr] || "", x0 + 8, y0 + 33); }
     c.fillStyle = "#fff"; c.fillRect(x1 - 3, y0 + 8, 2, y1 - y0 - 16);                          // drag handle
   });
-  c.fillStyle = "#ffd54f"; c.fillRect(tlX(end) - 1, 20, 3, 200); c.textAlign = "center"; c.font = "bold 11px Nunito, system-ui"; c.fillText(`END ${end}s`, Math.min(tlX(end), 930), 232);
+  c.fillStyle = "#ffd54f"; c.fillRect(tlX(end) - 1, 20, 3, 250); c.textAlign = "center"; c.font = "bold 11px Nunito, system-ui"; c.fillText(`END ${end}s`, Math.min(tlX(end), 930), 282);
   AR.say.forEach((l, i) => {
     const x = tlX(l[0]), [y0] = TL.ROW[1], sel = tlSel && tlSel.kind === "say" && tlSel.i === i;
     c.fillStyle = sel ? "#ffd54f" : "#fff"; c.fillRect(x - 1, y0 + 2, 3, 36);                                  // the pin: when it's said
@@ -711,8 +733,15 @@ function tlDraw() {
     c.fillStyle = "#cfd3dc"; c.font = "10px Nunito, system-ui"; c.textAlign = "left";
     c.fillText(list.length > 1 ? `${list.length} changes` : `${list[0][1] + 1}:${SHX_NAMES[list[0][2]]}`, x + 9, y + 14); c.globalAlpha = 1;
   });
+  (AR.fl || []).forEach((f, i) => {                 // flipped controls: purple bars
+    const x0 = tlX(f[0]), x1 = Math.max(x0 + 6, tlX(f[0] + f[1])), [y0, y1] = TL.ROW[4], sel = tlSel && tlSel.kind === "fl" && tlSel.i === i;
+    c.fillStyle = "#8e24aa"; c.globalAlpha = 0.8; c.fillRect(x0, y0 + 4, x1 - x0, y1 - y0 - 8); c.globalAlpha = 1;
+    if (sel) { c.strokeStyle = "#ffd54f"; c.lineWidth = 2; c.strokeRect(x0, y0 + 4, x1 - x0, y1 - y0 - 8); }
+    c.fillStyle = "#fff"; c.font = "bold 11px Nunito, system-ui"; c.textAlign = "left"; if (x1 - x0 > 24) c.fillText(`🔄 ${f[1]}s`, x0 + 3, y0 + 25);
+  });
+  if (!(AR.fl || []).length) { const [y0] = TL.ROW[4]; c.fillStyle = "#596075"; c.font = "11px Nunito, system-ui"; c.textAlign = "left"; c.fillText("Click here to flip the controls for a while (W goes down, A goes right…)", TL.X0 + 8, y0 + 24); }
   if (shSel < 0 && !(AR.shx || []).length) { const [y0] = TL.ROW[3]; c.fillStyle = "#596075"; c.font = "11px Nunito, system-ui"; c.textAlign = "left"; c.fillText("Select a shape, then click here to change it at that second", TL.X0 + 8, y0 + 24); }
-  el("tlInfo").textContent = `${AR.ph.length}/${ARENA.PHASES} phases · ends at ${end}s (120s at most) · ${AR.say.length} lines · ${AR.fx.length} effects · ${(AR.shx || []).length} shape changes`;
+  el("tlInfo").textContent = `${AR.ph.length}/${ARENA.PHASES} phases · ends at ${end}s (120s at most) · ${AR.say.length} lines · ${AR.fx.length} effects · ${(AR.shx || []).length} shape changes · ${(AR.fl || []).length} flips`;
   el("tlDelPhase").hidden = AR.ph.length < 2; el("tlAddPhase").disabled = AR.ph.length >= ARENA.PHASES;
 }
 // the settings box under the timeline, for whatever is picked
@@ -753,6 +782,18 @@ function tlBoxShow() {
     if (el("tlFxC")) el("tlFxC").oninput = () => { f[4] = el("tlFxC").value; mkUpdate(); };
     el("tlFxTry").onclick = () => tlPreview(f);
     el("tlFxDel").onclick = () => { AR.fx.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
+  } else if (tlSel.kind === "fl") {
+    const f = (AR.fl || [])[tlSel.i]; if (!f) { box.hidden = true; return; }
+    box.innerHTML = `<div class="row"><b>🔄 Controls flipped at ${f[0]}s</b>
+      <label>for <input id="tlFlLen" type="number" min="${ARENA.FL_LEN[0]}" max="${ARENA.FL_LEN[1]}" step="0.5" value="${f[1]}" style="width:70px"> seconds</label>
+      <button type="button" class="secondary" id="tlFlDel">Delete</button></div>
+      <div class="muted small">While it's on, every direction is the other way round: W goes down, S up${AR.mv === "h" ? ", A right and D left" : " (back along the arrow)"}. Players see "Controls flipped!" the whole time.</div>`;
+    el("tlFlLen").onchange = () => {
+      const v = Math.max(ARENA.FL_LEN[0], Math.min(ARENA.FL_LEN[1], Math.round(+el("tlFlLen").value * 10) / 10 || 3)), g = [f[0], Math.min(v, Math.round((tlEnd() - f[0]) * 10) / 10)];
+      if (!tlFlFits(g, tlSel.i)) { toast("That would overlap another flip", true); el("tlFlLen").value = f[1]; return; }
+      f[1] = g[1]; el("tlFlLen").value = f[1]; mkUpdate();
+    };
+    el("tlFlDel").onclick = () => { AR.fl.splice(tlSel.i, 1); tlSel = null; tlBoxShow(); mkUpdate(); };
   } else if (tlSel.kind === "shx") {
     const t = tlSel.t, list = shxAt(t); if (!list.length) { box.hidden = true; return; }
     const val = (v, k) => v[2] === "c" ? `<input type="color" data-shxv="${k}" value="${v[3]}">`

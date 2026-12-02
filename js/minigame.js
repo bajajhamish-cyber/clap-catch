@@ -67,7 +67,7 @@ function joinMini(key) {
   return new Promise(async (resolve, reject) => {
     let settled = false;
     const tok = await token();
-    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 }; mgRtt = []; mgProbed = false;
+    MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 }; mgRtt = []; mgProbed = false; mgDashFrom = -1e9; mgDashReady = 0; mgDashQ = 0;
     mgPaused = false;
     const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok));
     ws.onmessage = ev => {
@@ -99,9 +99,12 @@ function mgApply(st) {
   MG = st; st._at = performance.now();
   const p = st.players && st.players[me.id], sent = p && p.q != null && p.q === mgQ ? mgSent[p.q] : null;
   if (sent != null) { const r = st._at - sent - (p.e || 0); if (r >= 0 && r < 2000) { mgRtt.push(r); if (mgRtt.length > 15) mgRtt.shift(); } }
+  if (mgDashOn(st) && p && p.q != null && p.q >= mgDashQ && mgDashQ) {     // the server has our dash (or a later key): trust its recharge time
+    mgDashReady = p.dr ? st._at + p.dr * 1000 - 50 : Math.min(mgDashReady, st._at);
+  }
   mgCheckMe(st);
   // never pressed a key yet? send your (still) direction once, so we can time the round trip (one tiny message a game)
-  if (!mgRtt.length && !mgProbed && p && st.mini !== "duel" && st.mini !== "clicker" && mgCanMove(st, p)) { mgProbed = true; mgSetDir(mgDir.x, mgDir.y); }
+  if (!mgRtt.length && !mgProbed && p && ["color", "tag", "ultra", "king"].includes(st.mini) && mgCanMove(st, p)) { mgProbed = true; mgSetDir(mgDir.x, mgDir.y); }
   mgOffsets.push(st.now - Date.now()); if (mgOffsets.length > 25) mgOffsets.shift();
   mgOverlay();
 }
@@ -114,6 +117,9 @@ function mgOpen() {
   el("clickerUI").hidden = id !== "clicker"; el("mc").hidden = id === "clicker";
   el("miniHelp").innerHTML = id === "duel" ? "<kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> move · <kbd>Space</kbd> throw (when you have the ball)"
     : id === "clicker" ? "Click the big square (or press <kbd>Space</kbd>). At most 20 clicks a second count."
+    : id === "react" ? "Clap with <kbd>Space</kbd> (or <kbd>C</kbd>) the moment you see <b>CLAP!</b> Not on fake words, not too early."
+    : id === "memory" ? "Watch the dots light up, then click them (or press <kbd>1</kbd>-<kbd>9</kbd>) in the same order."
+    : id === "king" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Shift</kbd> dash (shoves people) · stand on the gold dot alone to score"
     : "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys";
   if (id === "clicker") mgClickerUI();
   requestAnimationFrame(mgFrame);
@@ -139,6 +145,9 @@ function mgKey(e, down) {
     return;
   }
   if (MG.mini === "clicker") { if (down && k === " " && !e.repeat) { mgClick(); e.preventDefault(); } return; }
+  if (MG.mini === "react") { if (down && !e.repeat && (k === " " || k === "c")) { mgSend({ t: "clap" }); mgClapAt = performance.now(); if (typeof playClap === "function") playClap(); e.preventDefault(); } return; }
+  if (MG.mini === "memory") { if (down && !e.repeat && /^[1-9]$/.test(k)) { memPress(+k - 1); e.preventDefault(); } return; }
+  if (mgDashOn(MG) && k === "shift") { if (down && !e.repeat) mgDash(); e.preventDefault(); return; }
   const map = { w: "up", arrowup: "up", s: "down", arrowdown: "down", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
   if (!map[k]) return;
   e.preventDefault();
@@ -149,12 +158,24 @@ function mgKey(e, down) {
 // every key change gets a number (q) so the server can tell us which one it has used, and since when
 let mgQ = 0, mgSent = {}, mgHist = [], mgFix = { x: 0, y: 0 };
 const mgSess = Math.floor(Math.random() * 1e9);             // this page's own count (a reload starts a new one)
-function mgSetDir(x, y) {
+function mgSetDir(x, y, dash) {
   mgDir = { x, y }; mgQ++;
   mgSent[mgQ] = performance.now();
   const old = mgQ - 40; if (mgSent[old]) delete mgSent[old];
-  mgSend({ t: "dir", x, y, q: mgQ, s: mgSess });
+  mgSend(dash ? { t: "dir", x, y, q: mgQ, s: mgSess, dash: 1 } : { t: "dir", x, y, q: mgQ, s: mgSess });
 }
+// Ultra Boss dash (Shift): a quick burst the way you're going, then 10 seconds to recharge. Your cube dashes straight
+// away; the server does the same from when the key reaches it (and says how long until it's ready again: dr).
+let mgDashFrom = -1e9, mgDashReady = 0, mgDashQ = 0, mgClapAt = 0;
+const mgDashOn = st => !!st && (st.mini === "ultra" || st.mini === "king");          // the games with a dash (Shift)
+const mgDashCd = st => st && st.mini === "king" ? MINI.KING_DASH_CD : MINI.DASH_CD;
+function mgDash() {
+  const p = MG && MG.players && MG.players[me.id], now = performance.now();
+  if (!p || !mgCanMove(MG, p) || (!mgDir.x && !mgDir.y) || now < mgDashReady) return;
+  mgDashFrom = now; mgDashReady = now + mgDashCd(MG);
+  mgSetDir(mgDir.x, mgDir.y, true); mgDashQ = mgQ;
+}
+const mgDashing = now => now >= mgDashFrom && now < mgDashFrom + MINI.DASH_MS;
 window.addEventListener("keydown", e => mgKey(e, true));
 window.addEventListener("keyup", e => mgKey(e, false));
 window.addEventListener("blur", () => { if (MG && (mgDir.x || mgDir.y)) { Object.keys(mgKeys).forEach(k => mgKeys[k] = 0); mgSetDir(0, 0); } });
@@ -176,6 +197,9 @@ function mgOverlay() {
     if (st.mini === "tag") { const won = r.winners.some(w => w.id === me.id), first = r.first === me.id; head = won ? `Last one standing! +${MINI.TAG_WIN + (first ? MINI.TAG_IT_STAY : MINI.TAG_STAY)} points` : `You stayed to the end: +${first ? MINI.TAG_IT_STAY : MINI.TAG_STAY} points`; body = r.winners.length ? `Winner${r.winners.length > 1 ? "s" : ""}: ${r.winners.map(w => esc(w.name)).join(", ")}` : "Everyone got built up."; }
     if (st.mini === "duel") { head = r.winner === me.id ? `You win! +${r.pts} points` : `${esc(r.winnerName)} wins`; body = `${esc(r.why)} (${r.throws} throws)`; }
     if (st.mini === "ultra") { const alive = mine && mine.a; head = alive ? `You survived the Ultra Boss! +${r.pts} points` : "The Ultra Boss got you"; body = `${r.survivors} of ${r.total} survived.`; }
+    if (st.mini === "react") { head = r.winner === me.id ? `Fastest hands! +${MINI.REACT_WIN + MINI.REACT_STAY} points` : r.winnerName ? `${esc(r.winnerName)} wins` : "Nobody scored"; if (r.winner !== me.id) head += ` · +${MINI.REACT_STAY} for staying`; body = r.table.slice(0, 5).map((x, i) => `${i + 1}. ${esc(x.name)} (${x.sc})`).join(" · "); }
+    if (st.mini === "memory") { const won = r.winners.some(w => w.id === me.id), ok = (mine && mine.ok) || 0; head = won ? `Best memory! +${MINI.MEM_WIN + MINI.MEM_ROUND * ok} points` : `You got ${ok} round${ok === 1 ? "" : "s"} right: +${MINI.MEM_ROUND * ok} points`; body = `Winner${r.winners.length > 1 ? "s" : ""}: ${r.winners.map(w => esc(w.name)).join(", ")} · the longest was ${r.len} dots`; }
+    if (st.mini === "king") { const i = r.table.findIndex(x => x.id === me.id), pts = i >= 0 && i < 3 && r.table[i].pts > 0 ? MINI.KING_PTS[i] : 0; head = i === 0 && pts ? `King of the Dot! +${pts + MINI.KING_STAY} points` : `You came ${i + 1}${["st", "nd", "rd"][i] || "th"}: +${pts + MINI.KING_STAY} points`; body = r.table.slice(0, 5).map((x, k) => `${k + 1}. ${esc(x.name)} (${x.pts})`).join(" · "); }
     const again = st.mini !== "ultra" && MG_INFO && MG_INFO.today === st.mini;
     html = `<h2>${head}</h2><p>${body}</p><div class="row" style="justify-content:center">${again ? `<button type="button" id="mgAgain">Play again</button>` : ""}<button type="button" class="secondary" id="mgBack">Back to menu</button></div>`;
   }
@@ -198,7 +222,7 @@ function mgFrame(ts) {
   if (MG.state === "lobby") mgOverlay();
   const c = el("mc").getContext("2d");
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 960, 640);
-  ({ color: drawColor, tag: drawTag, ultra: drawUltra, duel: drawDuel })[MG.mini](c, dt);
+  ({ color: drawColor, tag: drawTag, ultra: drawUltra, duel: drawDuel, react: drawReact, memory: drawMemory, king: drawKing })[MG.mini](c, dt);
   // messages
   const msgs = (MG.msgs || []).filter(m => mgNow() - m.at < 4000).slice(-3);
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -221,9 +245,11 @@ function mgWalls(st) {
 function mgStep(st, d, dt, speed) {        // the same moves the server makes
   const b = mgWalls(st);
   if (mgDir.x || mgDir.y) {
-    const l = Math.hypot(mgDir.x, mgDir.y);
-    d.x = Math.min(b.x1, Math.max(b.x0, d.x + mgDir.x / l * speed * dt));
-    d.y = Math.min(b.y1, Math.max(b.y0, d.y + mgDir.y / l * speed * dt));
+    const l = Math.hypot(mgDir.x, mgDir.y), now = performance.now();
+    const boost = mgDashOn(st) ? Math.max(0, Math.min(now, mgDashFrom + MINI.DASH_MS) - Math.max(now - dt * 1000, mgDashFrom)) / 1000 * (MINI.DASH_X - 1) : 0;
+    const v = speed * (dt + boost);
+    d.x = Math.min(b.x1, Math.max(b.x0, d.x + mgDir.x / l * v));
+    d.y = Math.min(b.y1, Math.max(b.y0, d.y + mgDir.y / l * v));
   }
   const B = st.mini === "ultra" && st.boss;
   if (B) { const dx = d.x - B.x, dy = d.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min) { const k = r ? min / r : 1; d.x = B.x + (r ? dx * k : min); d.y = B.y + (r ? dy * k : 0); } }
@@ -288,7 +314,7 @@ function mgPos(id, p, dt, speed) {
   d.ax = at.x; d.ay = at.y; d.x = at.x + d.ox; d.y = at.y + d.oy;
   return d;
 }
-const mgSpeedOf = (st, p) => st.mini === "tag" ? (p.b ? (p.it ? 282 : 252) : p.it ? 310 : 285) : 290;     // same as the server
+const mgSpeedOf = (st, p) => st.mini === "tag" ? (p.b ? (p.it ? 282 : 252) : p.it ? 310 : 285) : p.ds ? 290 * MINI.DASH_X : 290;     // same as the server
 function mgAhead(p, st, steady) {          // where someone is "now" from your point of view
   if (p.m == null || p.m === 4 || !p.a || p.l || p.fz || !(st.state === "play" || (st.mini === "ultra" && st.state === "lobby"))) return { x: p.x, y: p.y };
   const mx = Math.floor(p.m / 3) - 1, my = p.m % 3 - 1, l = Math.hypot(mx, my) || 1;
@@ -299,14 +325,14 @@ function mgAhead(p, st, steady) {          // where someone is "now" from your p
   if (B) { const dx = o.x - B.x, dy = o.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min && r) { o.x = B.x + dx * min / r; o.y = B.y + dy * min / r; } }
   return o;
 }
-function mgCube(c, p, x, y, s, mine, t) {
+function mgCube(c, p, x, y, s, mine, t, noName) {
   c.save();
   if (!p.a) c.globalAlpha = 0.25;
   drawSkin(c, p.s || "default", x - s / 2, y - s / 2, s, p.c || "#4fc3f7", t);
   c.lineWidth = mine ? 3 : 1.5; c.strokeStyle = mine ? "#ffcc33" : "rgba(0,0,0,.6)"; c.strokeRect(x - s / 2, y - s / 2, s, s);
   c.restore();
   c.font = `${mine ? 700 : 600} 12px system-ui, sans-serif`; c.textAlign = "center"; c.fillStyle = p.a ? "#fff" : "rgba(255,255,255,.4)";
-  c.fillText(mine ? "You" : p.n, x, y - s / 2 - 6);
+  if (!noName) c.fillText(mine ? "You" : p.n, x, y - s / 2 - 6);
 }
 function mgBanner(c, text, sub, col) {
   c.fillStyle = "rgba(0,0,0,.6)"; c.fillRect(0, 0, 960, sub ? 62 : 44);
@@ -445,14 +471,29 @@ function drawUltra(c, dt) {
   // players
   Object.entries(st.players).forEach(([id, p]) => {
     if (id === me.id || p.l) return;
-    const d = mgPos(id, p, dt, 290); mgCube(c, p, d.x, d.y, 24, false, t);
+    const d = mgPos(id, p, dt, 290); if (p.ds && p.a) mgDashTrail(c, d.x, d.y, d); mgCube(c, p, d.x, d.y, 24, false, t);
   });
   const mine = st.players[me.id];
-  if (mine) { const d = mgPos(me.id, mine, dt, 290); mgCube(c, mine, d.x, d.y, 26, true, t); if (mine.a) { c.strokeStyle = "rgba(255,204,51,.7)"; c.lineWidth = 2; c.beginPath(); c.arc(d.x, d.y, 26, 0, Math.PI * 2); c.stroke(); } }
+  if (mine) {
+    const d = mgPos(me.id, mine, dt, 290);
+    if (mine.a && mgDashing(performance.now())) mgDashTrail(c, d.x, d.y);
+    mgCube(c, mine, d.x, d.y, 26, true, t); if (mine.a) { c.strokeStyle = "rgba(255,204,51,.7)"; c.lineWidth = 2; c.beginPath(); c.arc(d.x, d.y, 26, 0, Math.PI * 2); c.stroke(); }
+  }
   c.restore();
+  // dash: ready, or how long until it is (a steady bar, no flashing)
+  if (mine && mine.a && (st.state === "play" || st.state === "lobby")) mgDashHud(c);
   // header
   if (st.state === "lobby") mgBanner(c, `The Ultra Boss wakes up in ${mgClock(st.startAt - t)}`, "Find a good spot. Once it starts, one hit and you're out.", "#ffcc33");
   else if (st.state === "play") mgBanner(c, `Survive! ${mgClock(st.endAt - t)} left`, `${st.alive} still standing${mine && !mine.a ? " · you're out, watching" : ""}`, mine && mine.a ? "#fff" : "#a3a7b5");
+}
+
+// a soft streak behind a dashing cube (where it was a moment ago)
+const mgTrails = {};
+function mgDashTrail(c, x, y, key) {
+  const k = key || mgTrails, tr = k._tr || (k._tr = []), now = performance.now();
+  tr.push({ x, y, t: now }); while (tr.length && now - tr[0].t > 160) tr.shift();
+  tr.forEach((q, i) => { c.globalAlpha = 0.12 + 0.25 * i / tr.length; c.fillStyle = "#ffe082"; c.fillRect(q.x - 11, q.y - 11, 22, 22); });
+  c.globalAlpha = 1;
 }
 
 // ---- Dodgeball
@@ -528,7 +569,7 @@ function mgClickerUI() {
     document.querySelectorAll("[data-cu]").forEach(b => b.onclick = () => mgSend({ t: "buy", item: b.dataset.cu }));
   }
   if (MG.top) el("clickTopNote") && (el("clickTopNote").textContent = "Updates every minute");
-  if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name.replace(/ \[WUSS\]$/, "") === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";
+  if (MG.top) el("clickTop").innerHTML = MG.top.map(x => `<li class="${PROFILE && x.name.replace(/( \[[^\]]*\])+$/, "") === PROFILE.username ? "me" : ""}"><span>${esc(x.name)}</span><b>${x.sq.toLocaleString()}</b></li>`).join("") || "<li class='muted'>Nobody yet</li>";
   el("clickEnds").textContent = MG.state === "over" ? "Today's Idle Clicker is over." : `Most squares at midnight wins ${MINI.CLICK_WIN} points. Ends in ${mgClock(MG.endsAt - mgNow())}. ${MG.count} playing today.`;
 }
 setInterval(() => { if (MG && MG.mini === "clicker" && !el("miniScreen").hidden && !mgPaused) mgClickerUI(); }, 1000);
@@ -602,3 +643,102 @@ el("sureAddBtn").onclick = async () => {
   const u = el("sureUser").value.trim(); if (!u) return;
   try { const r = await api("sureSet", { username: u }); el("sureUser").value = ""; toast(`${r.username}'s next Platinum or Diamond will work`); refreshSure(); } catch (e) { toast(e.message, true); }
 };
+
+// ---- Reaction Clap
+function drawReact(c, dt) {
+  const st = MG, t = mgNow(), ids = Object.keys(st.players);
+  const go = st.sign && !st.sign.fake, fake = st.sign && st.sign.fake;
+  c.fillStyle = go ? "#14361d" : "#1b1f2b"; c.fillRect(0, 0, 960, 640);         // a calm colour change (no flashing)
+  if (st.state === "play") mgBanner(c, `Round ${st.round} of ${st.rounds}`, st.phase === "res" ? (st.best ? `Fastest: ${st.players[st.best.id] ? st.players[st.best.id].n : "?"} (${st.best.ms} ms)` : "Nobody clapped in time") : "Wait for CLAP! … then press Space", "#fff");
+  c.textAlign = "center";
+  if (st.sign) { c.font = "900 120px system-ui, sans-serif"; c.fillStyle = go ? "#7ee787" : "#ffb74d"; c.fillText(st.sign.w, 480, 260); }
+  else if (st.phase === "ready") { c.font = "700 44px system-ui, sans-serif"; c.fillStyle = "#8a93a8"; c.fillText("Get ready…", 480, 250); }
+  // everyone: cube, name, points, and this round's time
+  const n = ids.length, w = 960 / Math.max(1, n);
+  ids.forEach((id, i) => {
+    const p = st.players[id], x = w * i + w / 2, y = 420;
+    mgCube(c, Object.assign({ a: p.l ? 0 : 1 }, p), x, y, 46, id === me.id, t, true);
+    const nm = id === me.id ? "You" : p.n.replace(/( \[[^\]]*\])+$/, "");
+    c.font = "600 13px system-ui, sans-serif"; c.fillStyle = id === me.id ? "#ffcc33" : "#dfe3ea"; c.fillText(nm.length > 14 ? nm.slice(0, 13) + "…" : nm, x, y + 44);
+    c.font = "800 20px system-ui, sans-serif"; c.fillStyle = "#fff"; c.fillText(`${p.sc}`, x, y + 70);
+    if (p.r != null) { c.font = "700 15px system-ui, sans-serif"; c.fillStyle = p.r < 0 ? "#ff8a80" : "#7ee787"; c.fillText(p.r < 0 ? "too early!" : `${p.r} ms`, x, y - 34); }
+  });
+}
+
+// ---- Memory Lanes
+let memMine = [], memRound = 0;
+const memDot = i => [330 + (i % 3) * 150, 170 + Math.floor(i / 3) * 150];
+function memPress(i) {
+  const st = MG, p = st && st.players[me.id];
+  if (!st || st.state !== "play" || st.phase !== "input" || !p || !p.a || p.d || i < 0 || i > 8) return;
+  if (memRound !== st.round) { memRound = st.round; memMine = []; }
+  if (memMine.length >= st.seq.length) return;
+  memMine.push(i); memMine.t = performance.now(); memMine.last = i;
+  if (memMine.length === st.seq.length || memMine[memMine.length - 1] !== st.seq[memMine.length - 1]) mgSend({ t: "answer", a: memMine.slice() });     // done (or already wrong): send it once
+}
+el("mc").addEventListener("pointerdown", ev => {
+  if (!MG || MG.mini !== "memory") return;
+  const r = el("mc").getBoundingClientRect(), x = (ev.clientX - r.left) * 960 / r.width, y = (ev.clientY - r.top) * 640 / r.height;
+  for (let i = 0; i < 9; i++) { const [dx, dy] = memDot(i); if (Math.hypot(x - dx, y - dy) < 58) return memPress(i); }
+});
+function drawMemory(c, dt) {
+  const st = MG, t = mgNow(), mine = st.players[me.id], now = performance.now();
+  if (memRound !== st.round) { memRound = st.round; memMine = []; }
+  c.fillStyle = "#1a1830"; c.fillRect(0, 0, 960, 640);
+  let lit = -1, sub = "";
+  if (st.state === "play" && st.phase === "show") {
+    const k = Math.floor((t - st.showAt) / st.step), into = (t - st.showAt) - k * st.step;
+    if (k >= 0 && k < st.seq.length && into < st.on) lit = st.seq[k];
+    sub = t < st.showAt ? "Watch…" : `Watch… ${Math.min(st.seq.length, Math.max(0, k + 1))} of ${st.seq.length}`;
+  } else if (st.phase === "input") sub = mine && !mine.a ? "You're out: watching" : mine && mine.d ? "Done! Waiting for everyone else…" : `Your turn: ${memMine.length} of ${st.seq.length} · ${Math.max(0, Math.ceil((st.endAt - t) / 1000))}s left`;
+  else if (st.phase === "res") sub = "Next round…";
+  if (st.state === "play") mgBanner(c, `Round ${st.round} · ${st.seq.length} dots`, sub, "#fff");
+  for (let i = 0; i < 9; i++) {
+    const [x, y] = memDot(i), on = i === lit, mineHit = st.phase === "input" && memMine.last === i && now - memMine.t < 250;
+    c.fillStyle = on ? "#ffd54f" : mineHit ? "#90caf9" : "#2e2b52"; c.beginPath(); c.arc(x, y, 52, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(255,255,255,.18)"; c.lineWidth = 3; c.stroke();
+    c.font = "700 18px system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = on ? "#3e2700" : "#8b86b8"; c.fillText(i + 1, x, y + 6);
+  }
+  // how far you are, and anything wrong (from what you've pressed)
+  if (st.phase === "input" && memMine.length) {
+    const wrong = memMine.some((v, i) => v !== st.seq[i]);
+    c.font = "700 16px system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = wrong ? "#ff8a80" : "#7ee787";
+    c.fillText(wrong ? "Wrong one!" : "●".repeat(memMine.length) + "○".repeat(Math.max(0, st.seq.length - memMine.length)), 480, 600);
+  }
+  // everyone down the side: still in, out, done
+  Object.entries(st.players).forEach(([id, p], k) => {
+    const y = 110 + k * 48, nm = id === me.id ? "You" : p.n.replace(/( \[[^\]]*\])+$/, ""); mgCube(c, Object.assign({}, p, { a: p.a }), 50, y, 28, id === me.id, t, true);
+    c.font = "600 13px system-ui, sans-serif"; c.textAlign = "left"; c.fillStyle = !p.a ? "#6b6f80" : id === me.id ? "#ffcc33" : "#dfe3ea";
+    c.fillText(`${nm.length > 14 ? nm.slice(0, 13) + "…" : nm}${!p.a ? " · out" : st.phase === "input" && p.d ? " ✓" : ""}`, 72, y + 5);
+  });
+}
+
+// ---- King of the Dot
+function drawKing(c, dt) {
+  const st = MG, t = mgNow(), z = st.zone, nz = st.next;
+  c.fillStyle = "#1d2620"; c.fillRect(0, 0, 960, 640);
+  if (nz) { c.setLineDash([8, 8]); c.strokeStyle = "rgba(255,213,79,.6)"; c.lineWidth = 3; c.beginPath(); c.arc(nz.x, nz.y, nz.r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
+  if (z) {
+    const on = Object.values(st.players).filter(p => !p.l && Math.hypot(p.x - z.x, p.y - z.y) <= z.r).length;
+    c.fillStyle = on === 1 ? "rgba(255,213,79,.55)" : on > 1 ? "rgba(255,138,128,.35)" : "rgba(255,213,79,.3)";
+    c.beginPath(); c.arc(z.x, z.y, z.r, 0, Math.PI * 2); c.fill(); c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.stroke();
+    c.font = "700 13px system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = "#fff8e1"; c.fillText(on > 1 ? "contested!" : "👑", z.x, z.y + 5);
+  }
+  Object.entries(st.players).forEach(([id, p]) => { if (id === me.id || p.l) return; const d = mgPos(id, p, dt, 290); if (p.ds) mgDashTrail(c, d.x, d.y, d); mgCube(c, p, d.x, d.y, 30, false, t); c.font = "700 11px system-ui"; c.textAlign = "center"; c.fillStyle = "#fff"; c.fillText(p.pts || 0, d.x, d.y + 28); });
+  const mine = st.players[me.id];
+  if (mine) { const d = mgPos(me.id, mine, dt, 290); if (mgDashing(performance.now())) mgDashTrail(c, d.x, d.y); mgCube(c, mine, d.x, d.y, 30, true, t); c.font = "700 11px system-ui"; c.textAlign = "center"; c.fillStyle = "#ffcc33"; c.fillText(mine.pts || 0, d.x, d.y + 28); }
+  if (st.state === "play") {
+    const top = Object.values(st.players).filter(p => !p.l).sort((a, b) => (b.pts || 0) - (a.pts || 0)).slice(0, 3).map(p => `${p.n} ${p.pts || 0}`).join(" · ");
+    mgBanner(c, `${Math.max(0, Math.ceil((st.endAt - t) / 1000))}s left${nz ? " · the dot is moving!" : ""}`, top, "#ffd54f");
+    if (mine) mgDashHud(c);
+  }
+}
+// the dash bar (Ultra Boss and King of the Dot)
+function mgDashHud(c) {
+  const left = Math.max(0, mgDashReady - performance.now()), ready = left <= 0, w = 200, x = 960 - 16 - 200, y = 604, cd = mgDashCd(MG);
+  c.fillStyle = "rgba(0,0,0,.45)"; c.fillRect(x - 6, y - 18, w + 12, 32);
+  c.fillStyle = "rgba(255,255,255,.15)"; c.fillRect(x, y + 4, w, 6);
+  c.fillStyle = ready ? "#7ee787" : "#ffcc33"; c.fillRect(x, y + 4, w * (ready ? 1 : 1 - left / cd), 6);
+  c.font = "bold 12px system-ui, sans-serif"; c.textAlign = "left"; c.fillStyle = "#fff";
+  c.fillText(ready ? "⚡ Dash ready · Shift (while moving)" : `⚡ Dash in ${Math.ceil(left / 1000)}s`, x, y);
+}

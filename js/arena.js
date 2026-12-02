@@ -52,7 +52,7 @@ function arenaBoard(c, A, opts) {
   const L = opts.level;
   // shapes sit under everything else
   if (L && L.sh) L.sh.forEach((q, i) => arenaShape(c, opts.shapes === "edit" ? arenaShapeAt(L, i, 0) : arenaShapeAt(L, i, opts.sec || 0), opts.shSel === i, opts.shapes === "edit"));
-  A.a.forEach((to, i) => { if (to >= 0 && A.p[to]) arenaArrow(c, A.p[i], A.p[to], "rgba(130,200,255,.55)"); });
+  if (!(L && L.mv === "h")) A.a.forEach((to, i) => { if (to >= 0 && A.p[to]) arenaArrow(c, A.p[i], A.p[to], "rgba(130,200,255,.55)"); });     // hop levels have no arrows
   const brk = opts.brk || {}, crk = opts.crk || {}, tn = opts.tn || 0;
   A.p.forEach((d, i) => {
     const [x, y] = arenaPx(d[0], d[1]), goal = A.g === i && (!L || L.wm === "r"), broken = brk[i] && tn < brk[i], cracking = crk[i] && tn < crk[i];
@@ -79,12 +79,16 @@ let arDot = null, arDotUntil = 0, arGlide = null, arDotPi = -1;
 const arDim = () => { try { return localStorage.getItem("cc_dimfx") === "1"; } catch (e) { return false; } };
 function arenaKey(act) {
   const st = S.story, P = st.arena.ph[st.pi] || st.arena.ph[0];
-  if (act === "up" || act === "down") {
-    const cur = arShownDot(st), to = act === "up" ? P.a[cur] : P.a.indexOf(cur), tn = now();
+  const hop = st.arena.mv === "h", DIR = { up: "u", down: "d", left: "l", right: "r" };
+  if (act === "up" || act === "down" || (hop && (act === "left" || act === "right"))) {
+    const cur = arShownDot(st), tn = now(), flip = arenaFlipped(st.arena, arSec(st, tn));
+    let to;
+    if (hop) { let d = DIR[act]; if (flip) d = HOP_FLIP[d]; to = arenaHop(P, cur, d); }
+    else { const up = (act === "up") !== flip; to = up ? P.a[cur] : P.a.indexOf(cur); }
     // the same checks the server makes (a broken dot, a shape in the way), so you don't jump there and back
-    const ok = to >= 0 && !((st.brk || {})[to] > tn) && !(P.p[cur] && P.p[to] && arenaLineBlocked(st.arena, arSec(st, tn), P.p[cur], P.p[to], "bp", 0.5) >= 0);
+    const ok = to != null && to >= 0 && !((st.brk || {})[to] > tn) && !(P.p[cur] && P.p[to] && arenaLineBlocked(st.arena, arSec(st, tn), P.p[cur], P.p[to], "bp", 0.5) >= 0);
     if (st.state === "play" && ok && tn >= st.trUntil) { arDot = to; arDotPi = st.pi; arDotUntil = performance.now() + 2 * (st.lat || 0) + 300; }
-    send({ t: "move", d: act === "up" ? -1 : 1 });
+    send(hop ? { t: "hop", d: DIR[act] } : { t: "move", d: act === "up" ? -1 : 1 });
   } else if (act === "clap") { send({ t: "clap" }); storyClapAt = performance.now(); playClap(); }
   else if (act === "throw") send({ t: "spaceDown" });
   else return false;
@@ -133,8 +137,12 @@ function drawArena(t) {
     const nextAt = arenaStarts(A)[pi + 1], soon = nextAt - sec;
     if (soon > 0 && soon <= 2) { c.textAlign = "center"; c.font = "bold 30px Nunito, system-ui"; c.fillStyle = "#fff"; c.fillText(`Phase ${pi + 2} in ${Math.ceil(soon)}…`, 480, 80); }
   }
+  if (st.state === "play" && arenaFlipped(A, sec)) {         // the timeline flipped the controls (steady text, no flashing)
+    c.textAlign = "center"; c.font = "bold 22px Nunito, system-ui"; c.fillStyle = "#ce93d8"; c.fillText("🔄 Controls flipped!", 480, 112);
+  }
   c.textAlign = "center"; c.fillStyle = "#cfd3e0"; c.font = "14px Nunito, system-ui";
-  c.fillText(A.wm === "r" ? "W: follow the arrow · S: go back · Get to the GOAL dot · Red: get off that dot" : "W: follow the arrow · S: go back · Red: get off that dot · White: clap (C), then catch (Space)", 480, 636);
+  const mv = A.mv === "h" ? "W/A/S/D: hop to the nearest dot that way" : "W: follow the arrow · S: go back";
+  c.fillText(A.wm === "r" ? `${mv} · Get to the GOAL dot · Red: get off that dot` : `${mv} · Red: get off that dot · White: clap (C), then catch (Space)`, 480, 636);
 }
 // an enemy's spot when shapes can stop it walking: the server sends each enemy's walk clock, we carry it on from there
 let arEw = null;
@@ -151,15 +159,23 @@ function arWalk(st, A, P, i, tn, sec) {
   return arenaPos(P.e[i], arEw.ms[i] || 0);
 }
 // balls, you and speech (for the phase that's on)
+let arBallHit = {}, arBallSeen = {};            // per ball: where a ball-blocking shape stopped it
+setInterval(() => { if (Object.keys(arBallSeen).length > 300) { arBallHit = {}; arBallSeen = {}; } }, 5000);
 function arenaActors(st, P, at, tn) {
   const c = ctx;
+  const sec = arSec(st, tn);
   st.balls.forEach(b => {
-    const p = Math.max(0, Math.min(1, (tn - b.t0) / b.dur)), [fx, fy] = arenaPx(b.fx, b.fy);
-    let [tx, ty] = arenaPx(b.tx, b.ty);
-    // trick: aims at another dot, then bends to the real one in the last part of its flight
-    let ax = tx, ay = ty;
-    if (b.tk) { const [kx, ky] = arenaPx(b.kx, b.ky), k = Math.max(0, Math.min(1, (p - 0.55) / 0.3)), e = k * k * (3 - 2 * k); ax = kx + (tx - kx) * e; ay = ky + (ty - ky) * e; }
-    const x = fx + (ax - fx) * p, y = fy + (ay - fy) * p - Math.sin(p * Math.PI) * 30;
+    const p = Math.max(0, Math.min(1, (tn - b.t0) / b.dur));
+    // a shape that blocks balls: the ball stops at it straight away here (the server agrees a moment later)
+    const key = b.t0 + "_" + b.id, hit = arBallHit[key];
+    if (hit != null && p >= hit) return;
+    if (st.arena.sh && st.arena.sh.length && p > 0) {
+      const from = arBallSeen[key] || 0, q = arenaBallBlocked(st.arena, sec, b, from, p);
+      arBallSeen[key] = p;
+      if (q >= 0) { arBallHit[key] = q; return; }
+    }
+    let ax, ay; { let tx = b.tx, ty = b.ty; if (b.tk) { const k = Math.max(0, Math.min(1, (p - 0.55) / 0.3)), e = k * k * (3 - 2 * k); tx = b.kx + (b.tx - b.kx) * e; ty = b.ky + (b.ty - b.ky) * e; } [ax, ay] = arenaPx(tx, ty); }
+    const [x, y] = arenaPx(...arenaBallAt(b, p));
     const vis = b.gh ? ghostAlpha(p) : 1, small = b.dc;
     c.globalAlpha = 0.35 * vis; c.strokeStyle = b.kind === "dodge" ? "#e53935" : "#fff"; c.lineWidth = 2; c.setLineDash([3, 7]); c.beginPath(); c.moveTo(x, y); c.lineTo(ax, ay); c.stroke(); c.setLineDash([]);
     c.globalAlpha = vis * (small ? 0.55 : 1);

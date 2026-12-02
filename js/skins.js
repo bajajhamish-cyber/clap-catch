@@ -148,6 +148,7 @@ Object.entries(EXTRA_SKINS).forEach(([sid, r]) => { SKINS[sid].rarity = r; SKINS
 Object.entries(SKIN_PACKS).forEach(([pid, p]) => p.skins.forEach((sid, i) => { SKINS[sid].pack = pid; SKINS[sid].rarity = SKIN_ODDS[i][0]; }));
 
 function drawSkin(c, id, x, y, s, base, t) {
+  if (!SKINS[id] && /^ap_/.test(id || "") && typeof apSkinDef === "function") apSkinDef(id);     // a skin from a pack an admin made
   const sk = SKINS[id] || SKINS.default;
   try { sk.draw(c, x, y, s, base, t || 0); } catch (e) { _fill(c, x, y, s, base || "#4fc3f7"); }
 }

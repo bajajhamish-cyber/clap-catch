@@ -9,7 +9,7 @@
 const MT_STEPS = [
   { title: "Welcome to the Level Maker!", text: `Here you build your own Clap Catch levels, play them, share them with friends, and play everyone else's.<br><br>
     <b>Making a new level costs 150 points.</b> After that, editing it, playing it, sharing its code and publishing it are all free. You can keep 10 levels and publish 3.<br><br>
-    This tour shows you every part. It takes about 2 minutes. You can skip it any time and open it again with the <b>📖 Tutorial</b> button.` },
+    This tour shows you every part, and shows shapes working. It takes about 3 minutes. You can skip it any time and open it again with the <b>📖 Tutorial</b> button.` },
   { sel: ".mkDraftRow", tab: "make", title: "Your level", text: `This bar is for <b>your</b> levels.<br>
     • <b>The list</b> switches between the levels you've made.<br>
     • <b>New level · 150</b> makes another one.<br>
@@ -76,17 +76,31 @@ const MT_STEPS = [
     • <b>Turns</b>: how many degrees it turns (minus goes the other way) and how long that takes. <b>+ Turn</b> adds one (up to 8).<br>
     • <b>Repeat</b>: moves go there and back, and turns keep going round. Off: it does them once and stops.<br>
     Dragging a shape moves its stops with it.` },
+  // ---- shapes, shown working (little animated examples on the board)
+  { sel: "#arCanvas", build: true, anim: "move", title: "Shapes in action: moving and turning", text: `Watch the board. This triangle has <b>one move stop</b> (2 seconds to get there) and <b>one turn</b> (360° in 4 seconds), with <b>Repeat</b> on, so it goes there and back and keeps spinning.<br><br>
+    Set these in a selected shape's <b>Moves</b> and <b>Turns</b> (you'll see that box next). In the editor shapes stay still; they move like this when the level is played.` },
+  { sel: "#arCanvas", build: true, anim: "balls", title: "Shapes that block balls", text: `Bob throws at both dots. The ball to the <b>left</b> dot flies into a square with <b>Blocks balls</b> ticked, and stops right there: the player on that dot is safe.<br>
+    The ball to the <b>right</b> dot has nothing in the way, so it lands.<br><br>
+    Balls are stopped on the path you actually see them fly (they arc up a little, and trick balls swerve first), so you can hide dots behind shapes.` },
+  { sel: "#arCanvas", build: true, anim: "walk", title: "Shapes that block walking", text: `The player wants to go along the arrow to the next dot, but a circle with <b>Blocks walking</b> is in the way, so <b>W</b> does nothing. When the shape moves away (or the timeline switches blocking off), they can go.<br><br>
+    Enemies that walk into one stop and wait too. <b>Blocks balls</b> and <b>Blocks walking</b> are separate: tick either, both, or neither (a shape with neither is just decoration).` },
+  { sel: "#arCanvas", build: true, anim: "change", title: "Shapes changing during the level", text: `This square starts <b>invisible</b>. On the timeline's <b>Shapes</b> row there are 3 diamonds: at <b>2s</b> it appears, at <b>4s</b> it turns red, and at <b>6s</b> it becomes a circle (the clock at the bottom shows the time).<br><br>
+    You can change colour, shape, see-through-ness, visible, blocks balls and blocks walking like this, as many times as you like.` },
+  { sel: "#arLevelBtn", build: true, act: () => { arPick = null; arSel = -1; arPanel(); arDraw(); }, title: "The ⚙ Level settings button", text: `Lots of people miss this one! Everything about the <b>whole level</b> lives behind this button: its name, <b>how to win</b>, how players <b>move</b>, lives, ball speed, the intro line and the background.<br><br>
+    Click it any time: the settings open in the panel on the right (next step). Clicking a dot, enemy or shape switches the panel to that instead; click <b>⚙ Level settings</b> again to get back.` },
   { sel: "#arPanel", build: true, act: () => { arPick = { kind: "level" }; arSel = -1; arPanel(); arDraw(); }, title: "⚙ Level settings", text: `• <b>Name</b>: what everyone sees on the list.<br>
     • <b>To win</b>: <b>Catch white balls</b> (pick how many), <b>Survive to the end</b>, or <b>Reach the goal dot</b> (select a dot and make it the goal).<br>
+    • <b>Moving</b>: W / S along the arrows, or <b>hop</b>: W A S D jump to the nearest dot in that direction (no arrows needed).<br>
     • <b>Lives</b>: 1 to 5. <b>Ball speed</b>: slower or faster for the whole level.<br>
     • <b>Intro line</b>: shown before the level starts.<br>
     • <b>Players can see where enemies walk</b>: shows the walk paths in the game too.<br>
     • <b>Background</b>: a colour for each phase (Default puts it back).<br>
     • <b>Remix another level</b>: paste a level code to copy it into yours.` },
   // ---- the timeline and the boxes under it
-  { sel: "#tlCanvas", build: true, act: () => { tlSel = null; tlBoxShow(); arPick = null; arPanel(); arDraw(); }, title: "The timeline", text: `Your whole level from left to right (120 seconds at most). The yellow line is the <b>END</b>. Its 4 rows:<br>
+  { sel: "#tlCanvas", build: true, act: () => { tlSel = null; tlBoxShow(); arPick = null; arPanel(); arDraw(); }, title: "The timeline", text: `Your whole level from left to right (120 seconds at most). The yellow line is the <b>END</b>. Its 5 rows:<br>
     • <b>Phases</b> (up to 3): each has its own dots, arrows and enemies. <b>+ Phase</b> adds one and <b>Delete this phase</b> removes the one you're editing.<br>
-    • <b>Speech</b>, <b>Effects</b> and <b>Shapes</b>: click to add something at that second, drag it to move it, click it to change it.` },
+    • <b>Speech</b>, <b>Effects</b> and <b>Shapes</b>: click to add something at that second, drag it to move it, click it to change it.<br>
+    • <b>Controls</b>: click to flip the controls for a while (W goes down, A goes right…). Click a purple bar to change how long.` },
   { sel: "#tlBox", build: true, act: () => { tlSel = { kind: "phase", i: 0 }; tlBoxShow(); tlDraw(); }, title: "A selected phase", text: `• <b>Lasts</b>: how many seconds this phase runs. You can also drag its right edge on the timeline.<br>
     • <b>Transition into it</b> (phases 2 and 3): none, fade, or slide in from the left, right, top or bottom.<br>
     The board shows the phase you've selected, and that's the one your tools change.` },
@@ -121,6 +135,53 @@ const MT_STEPS = [
     <b>Tips:</b> start small (a few dots and 1 or 2 enemies), play it, then add more. Use phases to surprise players, and lines to give your enemies personality.<br><br>
     Have fun! You can see this tour again with <b>📖 Tutorial</b>.` },
 ];
+// ---- the little animated examples (drawn on the board, only during those steps; your level isn't touched)
+const MT_ANIM = {
+  move: { v: 2, k: 0, ph: [{ d: 60, p: [[8, 10], [24, 10], [40, 10]], a: [1, 2, -1], st: 0, e: [] }], sh: [{ k: "t", x: 14, y: 22, z: 4, c: "#ab47bc", o: 90, m: [[34, 22, 2]], r: [[360, 4]], lp: 1 }] },
+  balls: { v: 2, k: 0, ph: [{ d: 60, p: [[8, 24], [40, 24]], a: [-1, -1], st: 0, e: [{ n: "Bob", x: 24, y: 4, r: 1500 }] }], sh: [{ k: "s", x: 15, y: 14.5, z: 3, c: "#ffa726", bb: 1 }] },
+  walk: { v: 2, k: 0, ph: [{ d: 60, p: [[10, 15], [34, 15]], a: [1, -1], st: 0, e: [] }], sh: [{ k: "c", x: 22, y: 15, z: 4, c: "#26a69a", bp: 1 }] },
+  change: { v: 2, k: 0, ph: [{ d: 60, p: [[10, 15], [38, 15]], a: [1, -1], st: 0, e: [] }], sh: [{ k: "s", x: 24, y: 15, z: 5, c: "#42a5f5", iv: 1 }], shx: [[2, 0, "v", 1], [4, 0, "c", "#ef5350"], [6, 0, "k", "c"]] },
+};
+let mtAnimRun = null;
+function mtAnimStop() { if (mtAnimRun) { cancelAnimationFrame(mtAnimRun.raf); mtAnimRun = null; if (typeof arDraw === "function" && mtSaved) arDraw(); } }
+function mtAnimStart(kind) {
+  mtAnimStop();
+  const L = arenaClean(MT_ANIM[kind]), P = L.ph[0]; if (kind !== "balls") P.e = [];          // (only the ball example has an enemy)
+  const t0 = performance.now(), loop = kind === "change" ? 8 : kind === "move" ? 8 : 3;
+  const cap = { move: "Example: moving + turning (Repeat on)", balls: "Example: the orange square blocks balls", walk: "Example: the circle blocks walking", change: "Example: the timeline changes the square" }[kind];
+  const run = { raf: 0 };
+  const frame = () => {
+    const c = el("arCanvas") && el("arCanvas").getContext("2d"); if (!c || mtAnimRun !== run) return;
+    const t = ((performance.now() - t0) / 1000) % loop;
+    arenaBoard(c, P, { level: L, shapes: "game", sec: kind === "move" || kind === "change" ? t : 0, labels: false, at: i => [P.e[i].x, P.e[i].y] });
+    if (kind === "balls") {                       // a ball to each dot, one after the other; the left one hits the square
+      const k = Math.floor(((performance.now() - t0) / 1000) / loop) % 2, p = Math.min(1, t / 1.4), to = P.p[k];
+      const b = { fx: P.e[0].x, fy: P.e[0].y + 1, tx: to[0], ty: to[1] }, hit = arenaBallBlocked(L, 0, b, 0, 1), shown = hit >= 0 ? Math.min(p, hit) : p;
+      const [x, y] = arenaPx(...arenaBallAt(b, shown)), [dx, dy] = arenaPx(to[0], to[1]);
+      mtCube(c, dx, dy, "#ffcc33");                // the player, on the dot the ball is going to
+      c.fillStyle = "#e53935"; c.beginPath(); c.arc(x, y, 10, 0, Math.PI * 2); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
+      c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center";
+      if (hit >= 0 && p >= hit) { c.fillStyle = "#ffd54f"; c.fillText("🚫 blocked! the player is safe", x, y - 22); }
+      else if (p >= 1) { c.fillStyle = "#ff8a80"; c.fillText("it lands", dx, dy - 28); }
+    }
+    if (kind === "walk") {                        // the player tries to go along the arrow and bumps into the circle
+      const [ax, ay] = arenaPx(P.p[0][0], P.p[0][1]), k = t < 1 ? t : t < 1.4 ? 1 - (t - 1) / 0.4 : 0, bump = Math.sin(Math.min(1, k) * Math.PI / 2) * 172;
+      mtCube(c, ax + bump, ay, "#ffcc33");
+      if (t > 0.9 && t < 2.2) { c.font = "bold 18px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#ff8a80"; c.fillText("✕ W: a shape is in the way", ax + 190, ay - 50); }
+    }
+    if (kind === "change") {                      // a little clock and the 3 diamonds
+      c.fillStyle = "rgba(0,0,0,.5)"; c.fillRect(280, 560, 400, 46); c.fillStyle = "#596075"; c.fillRect(300, 590, 360, 3);
+      [2, 4, 6].forEach(s => { const x = 300 + s / loop * 360; c.fillStyle = t >= s ? "#ffd54f" : "#cfd3dc"; c.beginPath(); c.moveTo(x, 582); c.lineTo(x + 6, 591); c.lineTo(x, 600); c.lineTo(x - 6, 591); c.closePath(); c.fill(); });
+      c.fillStyle = "#fff"; c.fillRect(300 + t / loop * 360 - 1, 580, 3, 22);
+      c.font = "bold 14px Nunito, system-ui"; c.textAlign = "left"; c.fillText(`⏱ ${t.toFixed(1)}s`, 296, 576);
+    }
+    c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(0, 22, 960, 30); c.font = "bold 16px Nunito, system-ui"; c.textAlign = "center"; c.fillStyle = "#c9b8ff"; c.fillText("▶ " + cap, 480, 43);
+    run.raf = requestAnimationFrame(frame);
+  };
+  mtAnimRun = run; run.raf = requestAnimationFrame(frame);
+}
+function mtCube(c, x, y, col) { c.fillStyle = col; c.fillRect(x - 13, y - 13, 26, 26); c.strokeStyle = "#111"; c.lineWidth = 2; c.strokeRect(x - 13, y - 13, 26, 26); }
+let mtWait = 0, MT_WAIT_MS = 1000;
 let mtI = 0, mtOn = false, mtShowedEditor = false, mtMust = false, mtSaved = null, mtMode0 = "build", mtTab0 = "make";
 // the example level the tour shows (so it can select a dot, an enemy, a shape, a phase, a line, an effect, a shape change)
 const MT_DEMO = { v: 2, n: "Tour example", k: 0, l: 3, sp: 1, wm: "r", ep: 1, i: "Welcome to the example!",
@@ -177,9 +238,14 @@ function mtGo(i) {
   if (!s.build && mtSaved) mtDemoOff();                                                         // (Play levels / My levels: your own level back)
   if (!s.act) { arMenuHide(); if (s.build && mtSaved) arSetMode(null); }
   if (s.act && mtSaved) s.act();
+  if (s.anim && mtSaved) { arMenuHide(); arPick = null; arSel = -1; arPanel(); mtAnimStart(s.anim); } else mtAnimStop();
   el("mtTitle").innerHTML = s.title; el("mtText").innerHTML = s.text;
   el("mtCount").textContent = `${mtI + 1} / ${MT_STEPS.length}`;
-  el("mtBack").disabled = mtI === 0; el("mtNext").textContent = mtI + 1 >= MT_STEPS.length ? "Done ✓" : "Next →";
+  el("mtBack").disabled = mtI === 0;
+  const label = mtI + 1 >= MT_STEPS.length ? "Done ✓" : "Next →";
+  // the first (forced) time, each step stays up for at least a second, so it gets read
+  clearTimeout(mtWait); el("mtNext").disabled = false; el("mtNext").textContent = label;
+  if (mtMust) { el("mtNext").disabled = true; el("mtNext").textContent = label + " (1s)"; mtWait = setTimeout(() => { el("mtNext").disabled = false; el("mtNext").textContent = label; }, MT_WAIT_MS); }
   const t = s.sel && document.querySelector(s.sel);
   if (t && t.offsetParent) t.scrollIntoView({ block: "center", behavior: "instant" });
   mtPlace();
@@ -209,7 +275,7 @@ function mtPlace() {
 }
 function mtEnd() {
   if (mtMust && mtI + 1 < MT_STEPS.length) return;          // the first time it has to be watched to the end
-  mtOn = false;
+  mtOn = false; clearTimeout(mtWait); mtAnimStop();
   ["mtShade", "mtSpot", "mtCard"].forEach(id => el(id).style.display = "none");
   mtDemoOff();
   if (typeof mkSetMode === "function" && mtMode0 && mkMode !== mtMode0) { mkSetMode(mtMode0); mkUpdate(); }     // a Quick level goes back to Quick

@@ -770,7 +770,7 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 .arMenu button { background: none; color: #e6e8ee; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px; }
 .arMenu button:hover { background: #2b3040; }
 .arMenu .arMenuDel { color: #ff8a80; }
-#tlCanvas { aspect-ratio: 960 / 236; }
+#tlCanvas { aspect-ratio: 960 / 286; }
 /* (more specific than the general button/input styles) */
 #makerModal .arTabs button { padding: 5px 9px; font-size: 12px; background: #2b2f3a; color: #cfd3dc; box-shadow: none; }
 #makerModal .arTabs button.active { background: #ef5f2a; color: #fff; }
@@ -804,3 +804,20 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 #makerModal .shxRow select[data-shxi] { width: 96px; flex: none; }
 #makerModal .shxRow select[data-shxk] { width: 150px; flex: none; }
 #makerModal .shxRow [data-shxv] { flex: none; }
+
+/* tags next to names (admins make them), the Admins tab, the admin log */
+.tagChip { display: inline-block; font: 800 10px/1 'Barlow Semi Condensed', system-ui, sans-serif; letter-spacing: .04em; border-radius: 3px; padding: 2px 5px; margin-left: 4px; vertical-align: middle; }
+.tagInv { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 12px; }
+.tagRow { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.admEd { margin: 4px 0; }
+.admPresets { gap: 4px; flex-wrap: wrap; }
+.admRevoked { background: rgba(229,57,53,.15); border: 1px solid rgba(229,57,53,.5); border-radius: 6px; padding: 6px 8px; margin: 4px 0; font-size: 13px; }
+.logRow { padding: 3px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.logRow.bad { color: #ff8a80; }
+.admEd .row { gap: 6px 18px; flex-wrap: wrap; justify-content: flex-start; }
+.admEd .row .admTab { flex: 0 0 auto; }
+#adminPanel .admEd input[type=number] { width: 64px !important; flex: 0 0 auto; padding: 4px 6px; }
+#adminPanel .admEd input[type=checkbox] { width: auto; flex: 0 0 auto; }
+#admPresetEdit { gap: 6px; align-items: center; flex-wrap: wrap; }
+#admPresetEdit select { width: auto; flex: 0 0 auto; }
+#adminPanel input[type=color] { width: 48px !important; height: 38px; padding: 2px; flex: 0 0 auto; }

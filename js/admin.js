@@ -18,9 +18,10 @@ async function adminDo(op, args, msg) {
   try { await api(op, args); if (msg) toast(msg); refreshAdmin(); } catch (e) { toast(e.message, true); }
 }
 el("adminLuckyBtn").onclick = () => { const u = el("adminLuckyUser").value.trim(); adminDo("adminLucky", { username: u, on: true }, `🍀 ${u}'s next pack will be the rarest item`); el("adminLuckyUser").value = ""; };
+const NEAR_NAMES = { 1: "near miss", 2: "double near miss", 3: "everything else is the best item" };
 el("adminNearBtn").onclick = () => {
   const u = el("adminNearUser").value.trim(), lv = +el("adminNearLevel").value;
-  adminDo("adminNearMiss", { username: u, level: lv }, `🎯 ${u}'s next pack: ${lv === 2 ? "double near miss" : "near miss"}`); el("adminNearUser").value = "";
+  adminDo("adminNearMiss", { username: u, level: lv }, `🎯 ${u}'s next pack: ${NEAR_NAMES[lv] || "near miss"}`); el("adminNearUser").value = "";
 };
 el("adminBanBtn").onclick = () => { const u = el("adminBanUser").value.trim(); adminDo("adminBan", { username: u, on: true }, `⛔ ${u} is banned for 30 minutes`); el("adminBanUser").value = ""; };
 el("adminEventId").innerHTML = Object.entries(EVENTS).map(([id, e]) => `<option value="${id}">${e.icon} ${e.name}</option>`).join("");
@@ -91,9 +92,13 @@ function showAdminTabs() {
   el("ogTabBtn").hidden = !t.includes("og");
   el("annTabBtn").hidden = !t.includes("ann");          // bajajhamish always; kythor once his Announcements quest is done (or if bajajhamish gave it)
   el("statsTabBtn").hidden = !t.includes("stats");
+  el("packsTabBtn").hidden = !t.includes("packs");
+  el("pricesTabBtn").hidden = !t.includes("prices");
+  el("tagsTabBtn").hidden = !t.includes("tags");
   el("wheelTabBtn").hidden = !(hiddenOpen && t.includes("wheel"));
   el("youTabBtn").hidden = !(hiddenOpen && t.includes("you"));
-  el("adminsTabBtn").hidden = !(hiddenOpen && PROFILE.isOwner);
+  el("logTabBtn").hidden = !(hiddenOpen && t.includes("log"));
+  el("adminsTabBtn").hidden = !(hiddenOpen && t.includes("admins"));
   const open = document.querySelector("[data-atab].active");
   if (!open || open.hidden) { const first = document.querySelector(".adminSide [data-atab]:not([hidden])"); if (first) adminTab(first.dataset.atab); }
 }
@@ -111,6 +116,7 @@ async function refreshAdmin() {
     el("adminCreatorCard").hidden = !(has("creator") && adminCfg.update3);
     el("adminLuckyCard").hidden = !has("lucky");
     el("adminNearCard").hidden = !has("near");
+    el("adminNearAll").hidden = el("adminNearAll").disabled = el("adminNearAllNote").hidden = !(d.role === "owner" || d.role === "helper");          // bajajhamish and kythor only
     el("adminEventCard").hidden = !has("events");
     el("adminSettingsCard").hidden = !has("settings");
     el("adminBanCard").hidden = !has("bans");
@@ -136,7 +142,7 @@ async function refreshAdmin() {
       `<div class="adminRow"><span>🍀 <b>${esc(l.username)}</b> (waiting for their next pack)</span><button type="button" class="secondary" data-unlucky="${esc(l.username)}">Cancel</button></div>`).join("");
     document.querySelectorAll("[data-unban]").forEach(b => b.onclick = () => adminDo("adminBan", { username: b.dataset.unban, on: false }, `✅ ${b.dataset.unban} is unbanned`));
     el("adminNearList").innerHTML = (d.near || []).map(l =>
-      `<div class="adminRow"><span>🎯 <b>${esc(l.username)}</b> (${l.level === 2 ? "double near miss" : "near miss"}, waiting for their next pack)</span><button type="button" class="secondary" data-unnear="${esc(l.username)}">Cancel</button></div>`).join("");
+      `<div class="adminRow"><span>🎯 <b>${esc(l.username)}</b> (${NEAR_NAMES[l.level] || "near miss"}, waiting for their next pack)</span><button type="button" class="secondary" data-unnear="${esc(l.username)}">Cancel</button></div>`).join("");
     document.querySelectorAll("[data-unnear]").forEach(b => b.onclick = () => adminDo("adminNearMiss", { username: b.dataset.unnear, level: 0 }, "Near miss removed"));
     document.querySelectorAll("[data-unlucky]").forEach(b => b.onclick = () => adminDo("adminLucky", { username: b.dataset.unlucky, on: false }, "Lucky spin removed"));
   } catch (e) { toast("Couldn't load admin lists: " + e.message, true); }
@@ -154,43 +160,172 @@ function adminTab(name) {
   if (name === "main") refreshMiniAdmin();
   if (name === "stats") refreshStats();
   if (name === "admins") refreshAdmins();
+  if (name === "log") refreshLog();
+  if (name === "tags") refreshTags();
+  if (name === "prices") refreshPrices();
+  if (name === "packs") refreshPacks();
 }
-// ---------------------------------------------------------------- bajajhamish's hidden Admins tab
-const TAB_NAMES = { main: "Main", ann: "Announcements", og: "OG skins", stats: "📊 Stats", wheel: "🎡 Wheel (hidden)", you: "You (hidden)" };
-const SEC_NAMES = { mini: "🎮 Daily minigame", creator: "Creator Pack skins", lucky: "🍀 Lucky next spin", near: "🎯 Near miss", events: "⏳ Limited-time events", settings: "⚙️ Game settings", bans: "⛔ Bans" };
+// ---------------------------------------------------------------- the hidden Admins tab (bajajhamish, or anyone he gives it to)
+const HIDDEN_TABS = ["wheel", "you", "log", "admins"];
+const TAB_NAMES = { main: "Main", ann: "Announcements", og: "OG skins", stats: "📊 Stats", packs: "🎨 Skin packs", prices: "🏷️ Shop prices", tags: "🔖 Tags",
+  wheel: "🎡 Wheel + Sure thing (hidden)", you: "You (hidden)", log: "📜 Admin log (hidden)", admins: "👑 Admins (hidden)" };
+const SEC_NAMES = { mini: "🎮 Tomorrow's minigame", creator: "Creator Pack skins", lucky: "🍀 Lucky next spin", near: "🎯 Near miss", events: "⏳ Limited-time events", settings: "⚙️ Game settings", bans: "⛔ Bans" };
+let ADM = null;          // the last adminsGet answer (tabs, sections, presets)
+// one admin's boxes: tabs, the parts of Main, lucky spins a day, level picks, the detector. key = their username, or "@new"
+function admEditor(key, v) {
+  const d = ADM, k = esc(key), on = (list, x) => (list || []).includes(x) ? "checked" : "";
+  const presets = Object.entries(d.presets).map(([id, p]) => `<button type="button" class="ghost small" data-admpre="${id}" data-admfor="${k}">${esc(p.name)}</button>`).join("");
+  return `<div class="admEd" data-admed="${k}">
+    <div class="row small admPresets"><span class="muted">Presets:</span>${presets}</div>
+    <div class="admTabs">${d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admtab value="${t}" ${on(v.tabs, t)}> ${TAB_NAMES[t] || t}</label>`).join("")}</div>
+    <div class="admMain" data-admmain><div class="muted small">In Main they can use:</div>
+      <div class="admTabs">${d.secs.map(x => `<label class="admTab"><input type="checkbox" data-admsec value="${x}" ${on(v.main, x)}> ${SEC_NAMES[x] || x}</label>`).join("")}</div></div>
+    <div class="row small">
+      <label class="admTab">🍀 Free lucky spins a day <input type="number" min="0" max="50" data-admlucky value="${v.lucky ?? 1}" style="width:56px"></label>
+      <label class="admTab">⭐ Level Maker picks <input type="number" min="0" max="3" data-admpicks value="${v.picks ?? 0}" style="width:48px"></label>
+      <label class="admTab" title="Takes their admin powers away if they swear in an announcement or use admin things way too much in an hour"><input type="checkbox" data-admwatch ${v.watch ? "checked" : ""}> 🚨 Detector</label>
+    </div></div>`;
+}
+function admRead(key) {
+  const box = document.querySelector(`[data-admed="${CSS.escape(key)}"]`); if (!box) return null;
+  const vals = sel => [...box.querySelectorAll(sel)].filter(c => c.checked).map(c => c.value);
+  return { tabs: vals("[data-admtab]"), main: vals("[data-admsec]"), lucky: Math.max(0, Math.min(50, Math.floor(+box.querySelector("[data-admlucky]").value || 0))),
+    picks: Math.max(0, Math.min(3, Math.floor(+box.querySelector("[data-admpicks]").value || 0))), watch: box.querySelector("[data-admwatch]").checked };
+}
+function admFill(key, p) {         // a preset ticks the boxes (nothing is saved until you press Save / Make admin)
+  const box = document.querySelector(`[data-admed="${CSS.escape(key)}"]`); if (!box) return;
+  box.querySelectorAll("[data-admtab]").forEach(c => c.checked = p.tabs.includes(c.value));
+  box.querySelectorAll("[data-admsec]").forEach(c => c.checked = p.main.includes(c.value));
+  box.querySelector("[data-admlucky]").value = p.lucky; box.querySelector("[data-admpicks]").value = p.picks;
+  admSync(box);
+}
+function admSync(box) { const m = box.querySelector('[data-admtab][value="main"]'); box.querySelector("[data-admmain]").hidden = !(m && m.checked); }
+function admWire() {
+  document.querySelectorAll("[data-admed]").forEach(box => { admSync(box); box.querySelectorAll("[data-admtab]").forEach(c => c.addEventListener("change", () => admSync(box))); });
+  document.querySelectorAll("[data-admpre]").forEach(b => b.onclick = () => admFill(b.dataset.admfor, ADM.presets[b.dataset.admpre]));
+}
 async function refreshAdmins() {
   const box = el("admList");
-  let d; try { d = await api("adminsGet"); } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
-  const boxes = (who, tabs) => d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admwho="${esc(who)}" value="${t}" ${tabs.includes(t) ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
-  // which parts of Main they get + how many free lucky spins a day (only matters when Main is ticked)
-  const secs = (who, main, lucky) => `<div class="admMain" data-admmainof="${esc(who)}"><div class="muted small">In Main they can use:</div><div class="admTabs">${(d.secs || []).map(k =>
-      `<label class="admTab"><input type="checkbox" data-admsec="${esc(who)}" value="${k}" ${main.includes(k) ? "checked" : ""}> ${SEC_NAMES[k] || k}</label>`).join("")}</div>
-      <label class="admTab small">Free lucky spins they can give a day: <input type="number" min="0" max="50" step="1" data-admlucky="${esc(who)}" value="${lucky}" style="width:60px"></label></div>`;
+  try { ADM = await api("adminsGet"); } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  const d = ADM;
+  const revoked = (who, r) => r ? `<div class="admRevoked">🚨 The detector took their powers away ${timeAgo(r.at)}: ${esc(r.why)} <button type="button" class="small" data-admrestore="${esc(who)}">Give them back</button></div>` : "";
   let h = "";
-  if (d.helper) h += `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(d.helper.username)}</b><span class="muted small">${d.helper.custom ? "tabs picked by you" : "normal kythor access (Main, Stats, Announcements after his quest)"}</span></div>
-      <div class="admTabs">${boxes(d.helper.username, d.helper.tabs)}</div>${secs(d.helper.username, d.helper.main || [], d.helper.lucky ?? 1)}
-      <div class="row"><button type="button" data-admsave="${esc(d.helper.username)}">Save</button>${d.helper.custom ? `<button type="button" class="secondary" id="admHelperReset">Back to normal</button>` : ""}</div></div>`;
+  if (d.helper) h += `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(d.helper.username)}</b><span class="muted small">${d.helper.custom ? "picked by you" : "normal kythor access"}</span></div>
+      ${revoked(d.helper.username, d.helper.revoked)}${admEditor(d.helper.username, d.helper)}
+      <div class="row"><button type="button" data-admsave="${esc(d.helper.username)}">Save</button>${d.helper.custom || d.helper.revoked ? `<button type="button" class="secondary" id="admHelperReset">Back to normal</button>` : ""}</div></div>`;
   h += d.users.map(u => `<div class="admRow"><div class="row" style="justify-content:space-between"><b>${esc(u.username)}</b><button type="button" class="secondary" data-admremove="${esc(u.username)}">Remove admin</button></div>
-      <div class="admTabs">${boxes(u.username, u.tabs)}</div>${secs(u.username, u.main || [], u.lucky ?? 1)}<div class="row"><button type="button" data-admsave="${esc(u.username)}">Save</button></div></div>`).join("");
+      ${revoked(u.username, u.revoked)}${u.revoked ? "" : admEditor(u.username, u)}${u.revoked ? "" : `<div class="row"><button type="button" data-admsave="${esc(u.username)}">Save</button></div>`}</div>`).join("");
   box.innerHTML = h || `<div class="muted small">No other admins yet.</div>`;
-  el("admNewTabs").innerHTML = d.tabs.map(t => `<label class="admTab"><input type="checkbox" data-admnew value="${t}" ${t === "main" ? "checked" : ""}> ${TAB_NAMES[t] || t}</label>`).join("");
-  const tabsOf = who => [...document.querySelectorAll(`[data-admwho="${CSS.escape(who)}"]`)].filter(c => c.checked).map(c => c.value);
-  const secsOf = who => [...document.querySelectorAll(`[data-admsec="${CSS.escape(who)}"]`)].filter(c => c.checked).map(c => c.value);
-  const luckyOf = who => { const i = document.querySelector(`[data-admlucky="${CSS.escape(who)}"]`); return i ? Math.max(0, Math.min(50, Math.floor(+i.value || 0))) : 1; };
-  // the Main sections only show while Main is ticked
-  const syncMain = who => { const m = document.querySelector(`[data-admwho="${CSS.escape(who)}"][value="main"]`), b = document.querySelector(`[data-admmainof="${CSS.escape(who)}"]`); if (b) b.hidden = !(m && m.checked); };
-  document.querySelectorAll("[data-admmainof]").forEach(b => { syncMain(b.dataset.admmainof); const m = document.querySelector(`[data-admwho="${CSS.escape(b.dataset.admmainof)}"][value="main"]`); if (m) m.onchange = () => syncMain(b.dataset.admmainof); });
-  document.querySelectorAll("[data-admsave]").forEach(b => b.onclick = () => { const w = b.dataset.admsave; admSet({ username: w, tabs: tabsOf(w), main: secsOf(w), lucky: luckyOf(w) }, `Saved ${w}'s tabs`); });
+  el("admNewBox").innerHTML = admEditor("@new", { tabs: ["main"], main: ["mini", "lucky", "near", "settings", "bans"], lucky: 1, picks: 0, watch: true });
+  el("admPresetEdit").hidden = !d.canPresets;
+  el("admPresetPick").innerHTML = Object.entries(d.presets).map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`).join("");
+  admWire();
+  document.querySelectorAll("[data-admsave]").forEach(b => b.onclick = () => { const w = b.dataset.admsave; admSet(Object.assign({ username: w }, admRead(w)), `Saved ${w}`); });
   document.querySelectorAll("[data-admremove]").forEach(b => b.onclick = () => { if (confirm(`Take away all of ${b.dataset.admremove}'s admin tabs?`)) admSet({ username: b.dataset.admremove, tabs: [] }, `${b.dataset.admremove} isn't an admin any more`); });
+  document.querySelectorAll("[data-admrestore]").forEach(b => b.onclick = () => admSet({ username: b.dataset.admrestore, restore: true }, `${b.dataset.admrestore} has their admin powers back`));
   const r = el("admHelperReset"); if (r) r.onclick = () => admSet({ helperDefault: true }, "kythor is back to normal");
 }
 async function admSet(args, msg) { try { await api("adminsSet", args); toast(msg); refreshAdmins(); } catch (e) { toast(e.message, true); } }
 el("admAdd").onclick = () => {
-  const u = el("admNewUser").value.trim(), tabs = [...document.querySelectorAll("[data-admnew]")].filter(c => c.checked).map(c => c.value);
+  const u = el("admNewUser").value.trim(), v = admRead("@new");
   if (!u) return toast("Type their username", true);
-  if (!tabs.length) return toast("Tick at least one tab", true);
-  admSet({ username: u, tabs }, `${u} is an admin now`).then(() => { el("admNewUser").value = ""; });
+  if (!v || !v.tabs.length) return toast("Tick at least one tab", true);
+  admSet(Object.assign({ username: u }, v), `${u} is an admin now`).then(() => { el("admNewUser").value = ""; });
 };
+el("admPresetSave").onclick = async () => {
+  const id = el("admPresetPick").value, v = admRead("@new"), name = ADM.presets[id].name;
+  if (!confirm(`Change preset "${name}" to the boxes ticked above?`)) return;
+  try { await api("adminPresets", { presets: { [id]: Object.assign({ name }, v) } }); toast(`Preset ${name} saved`); refreshAdmins(); } catch (e) { toast(e.message, true); }
+};
+el("admPresetReset").onclick = async () => { if (!confirm("Put every preset back to how it started?")) return; try { await api("adminPresets", { reset: true }); toast("Presets reset"); refreshAdmins(); } catch (e) { toast(e.message, true); } };
+const timeAgo = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
+
+// ---------------------------------------------------------------- admin log (hidden): the last 6 hours
+async function refreshLog() {
+  let d; try { d = await api("adminLog"); } catch (e) { el("logList").textContent = e.message; return; }
+  el("logList").innerHTML = d.length ? d.map(x => `<div class="logRow ${/🚨/.test(x.what) ? "bad" : ""}"><span class="muted">${new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span> <b>${esc(x.who)}</b> ${esc(x.what)}</div>`).join("")
+    : "<div class='muted'>Nothing in the last 6 hours.</div>";
+}
+el("logRefresh").onclick = refreshLog;
+
+// ---------------------------------------------------------------- tags
+let TAGS = [];
+async function refreshTags() {
+  let d; try { d = await api("tagsGet"); } catch (e) { el("tagList").textContent = e.message; return; }
+  TAGS = d.defs;
+  el("tagGivePick").innerHTML = TAGS.map(t => `<option value="${t.id}">${esc(t.name)} (${t.kind === "lock" ? "locked on" : "tradeable"})</option>`).join("") || `<option value="">Make a tag first</option>`;
+  el("tagList").innerHTML = TAGS.length ? TAGS.map(t => `<div class="adminRow"><span>${tagChip([t.name, t.col])} <span class="muted">${t.kind === "lock" ? "🔒 locked on" : "🔁 tradeable"} · made by ${esc(t.by)}${t.has.length ? ` · given to ${t.has.slice(-12).map(esc).join(", ")}${t.has.length > 12 ? "…" : ""}` : ""}</span></span>
+      <button type="button" class="secondary small" data-tagdel="${t.id}">Delete</button></div>`).join("") : "<div class='muted'>No tags yet.</div>";
+  document.querySelectorAll("[data-tagdel]").forEach(b => b.onclick = async () => {
+    if (!confirm("Delete this tag? It stops showing on everyone who has it.")) return;
+    try { await api("tagDelete", { id: b.dataset.tagdel }); toast("Tag deleted"); refreshTags(); } catch (e) { toast(e.message, true); }
+  });
+  tagPreview();
+}
+function tagPreview() { el("tagPrev").innerHTML = el("tagName").value.trim() ? `Looks like: <b>${esc(PROFILE.username)}</b> ${tagChip([el("tagName").value.trim(), el("tagCol").value])}` : ""; }
+el("tagName").oninput = tagPreview; el("tagCol").oninput = tagPreview;
+el("tagMake").onclick = async () => {
+  try { await api("tagCreate", { name: el("tagName").value.trim(), col: el("tagCol").value, kind: el("tagKind").value }); toast("Tag made"); el("tagName").value = ""; refreshTags(); } catch (e) { toast(e.message, true); }
+};
+const tagGive = on => async () => {
+  const id = el("tagGivePick").value, u = el("tagGiveUser").value.trim(); if (!id) return toast("Make a tag first", true); if (!u) return toast("Type their username", true);
+  try { const r = await api("tagGive", { id, username: u, on }); toast(on ? `Gave ${r.username} the ${r.name} tag` : `Took a ${r.name} tag from ${r.username}`); refreshTags(); } catch (e) { toast(e.message, true); }
+};
+el("tagGiveBtn").onclick = tagGive(true); el("tagTakeBtn").onclick = tagGive(false);
+
+// ---------------------------------------------------------------- shop prices
+async function refreshPrices() {
+  let d; try { d = await api("pricesGet"); } catch (e) { el("priceList").textContent = e.message; return; }
+  el("priceList").innerHTML = `<table class="osTable"><tr><th>What</th><th>Normal</th><th>New price</th></tr>${d.map(r => `<tr><td>${esc(r.name)}</td><td>⭐ ${r.def}</td>
+    <td><input type="number" min="1" max="100000" data-price="${esc(r.key)}" data-was="${r.now == null ? "" : r.now}" value="${r.now == null ? "" : r.now}" placeholder="${r.def}" style="width:90px"></td></tr>`).join("")}</table>`;
+}
+el("priceSave").onclick = async () => {
+  const prices = {}; document.querySelectorAll("[data-price]").forEach(i => { if (i.value !== i.dataset.was) prices[i.dataset.price] = i.value === "" ? null : +i.value; });     // only what changed
+  if (!Object.keys(prices).length) return toast("Nothing changed", true);
+  try { await api("pricesSet", { prices }); toast("Prices saved"); refreshPrices(); api("me").then(setProfile); } catch (e) { toast(e.message, true); }
+};
+
+// ---------------------------------------------------------------- skin packs admins make
+const AP_RAR = ["common", "uncommon", "rare", "legendary", "mythical"];
+let apEdit = null, apList = [];          // the pack being made / changed: { id?, skins: [{ name, rarity, odds, img?, old? }] }
+function apBlank() { apEdit = { skins: [{ name: "", rarity: "common", odds: 70 }, { name: "", rarity: "rare", odds: 30 }] }; el("apName").value = ""; el("apCost").value = 150; el("apHead").textContent = "🎨 Make a skin pack"; el("apNew").hidden = true; apRows(); }
+function apRows() {
+  el("apSkins").innerHTML = apEdit.skins.map((k, i) => `<div class="adminRow creatorRow"><span class="creatorPrev">${k.img || k.old ? `<img src="${k.img || k.old}" alt="">` : "<span class='muted small'>no picture</span>"}</span>
+    <input maxlength="24" placeholder="Skin name" data-apn="${i}" value="${esc(k.name)}"><select data-apr="${i}">${AP_RAR.map(r => `<option value="${r}" ${k.rarity === r ? "selected" : ""}>${RARITY[r] ? RARITY[r].label : r}</option>`).join("")}</select>
+    <label><input type="number" min="0.01" max="100" step="0.01" data-apo="${i}" value="${k.odds}" style="width:70px">%</label>
+    <input type="file" accept="image/png,image/jpeg,image/webp" data-apf="${i}">${apEdit.skins.length > 1 ? `<button type="button" class="ghost small" data-apx="${i}">✕</button>` : ""}</div>`).join("");
+  const tot = apEdit.skins.reduce((a, k) => a + (+k.odds || 0), 0);
+  el("apTotal").innerHTML = `Chances add up to <b style="color:${Math.abs(tot - 100) < 0.01 ? "#7ee787" : "#ff8a80"}">${Math.round(tot * 100) / 100}%</b> (needs 100%)`;
+  el("apAddSkin").disabled = apEdit.skins.length >= 5;
+  document.querySelectorAll("[data-apn]").forEach(i => i.oninput = () => { apEdit.skins[+i.dataset.apn].name = i.value; });
+  document.querySelectorAll("[data-apr]").forEach(i => i.onchange = () => { apEdit.skins[+i.dataset.apr].rarity = i.value; });
+  document.querySelectorAll("[data-apo]").forEach(i => i.onchange = () => { apEdit.skins[+i.dataset.apo].odds = +i.value; apRows(); });
+  document.querySelectorAll("[data-apx]").forEach(b => b.onclick = () => { apEdit.skins.splice(+b.dataset.apx, 1); apRows(); });
+  document.querySelectorAll("[data-apf]").forEach(i => i.onchange = async () => { try { apEdit.skins[+i.dataset.apf].img = await shrinkImage(i.files[0], 128); apRows(); } catch (e) { toast(e.message, true); } });
+}
+async function refreshPacks() {
+  if (!apEdit) apBlank();
+  let d; try { d = await api("apacksGet"); } catch (e) { el("apList").textContent = e.message; return; }
+  apList = d.list;
+  el("apList").innerHTML = apList.length ? apList.map(q => `<div class="adminRow"><span><b>${esc(q.name)}</b> ⭐ ${q.cost} <span class="muted">· ${q.items.length} skins · by ${esc(q.by)} · ${q.on ? "✅ in the shop" : "not in the shop"}</span></span>
+    <span class="row"><button type="button" class="small" data-apon="${q.id}" data-on="${q.on ? 0 : 1}">${q.on ? "Take out of shop" : "Put in shop"}</button><button type="button" class="secondary small" data-aped="${q.id}">Change</button><button type="button" class="ghost small" data-apdel="${q.id}">Delete</button></span></div>`).join("")
+    : "<div class='muted'>No packs yet.</div>";
+  document.querySelectorAll("[data-apon]").forEach(b => b.onclick = async () => { try { await api("apackOn", { id: b.dataset.apon, on: b.dataset.on === "1" }); toast(b.dataset.on === "1" ? "It's in the shop" : "Taken out of the shop"); refreshPacks(); api("me").then(setProfile); } catch (e) { toast(e.message, true); } });
+  document.querySelectorAll("[data-apdel]").forEach(b => b.onclick = async () => { if (!confirm("Delete this pack? It leaves the shop. Anyone who has its skins keeps them.")) return; try { await api("apackDelete", { id: b.dataset.apdel }); toast("Pack deleted"); refreshPacks(); api("me").then(setProfile); } catch (e) { toast(e.message, true); } });
+  document.querySelectorAll("[data-aped]").forEach(b => b.onclick = async () => {
+    const q = apList.find(x => x.id === b.dataset.aped); if (!q) return;
+    const pics = await api("apackSkins", { ids: q.items.map(x => x[0]) }).catch(() => ({}));
+    apEdit = { id: q.id, skins: q.items.map(x => ({ name: x[3], rarity: x[2], odds: x[1], old: (pics[x[0]] || {}).img })) };
+    el("apName").value = q.name; el("apCost").value = q.cost; el("apHead").textContent = `🎨 Changing ${q.name}`; el("apNew").hidden = false; apRows();
+  });
+}
+el("apAddSkin").onclick = () => { if (apEdit.skins.length < 5) { apEdit.skins.push({ name: "", rarity: "common", odds: 0 }); apRows(); } };
+el("apNew").onclick = apBlank;
+el("apSave").onclick = async () => {
+  const args = { id: apEdit.id, name: el("apName").value.trim(), cost: +el("apCost").value, skins: apEdit.skins.map(k => ({ name: k.name.trim(), rarity: k.rarity, odds: k.odds, img: k.img })) };
+  try { await api("apackSave", args); toast(apEdit.id ? "Pack saved" : "Pack made. Press 'Put in shop' when it's ready."); apBlank(); refreshPacks(); } catch (e) { toast(e.message, true); }
+};
+
 // ---------------------------------------------------------------- owner stats (bajajhamish and kythor: the server checks)
 async function refreshStats() {
   const box = el("osBody");
@@ -241,7 +376,7 @@ document.querySelectorAll("[data-atab]").forEach(b => b.onclick = () => adminTab
 let secretKeys = "";
 document.addEventListener("keydown", e => {
   if (el("adminPanel").style.display !== "flex" || !PROFILE || e.repeat) return;
-  if (!PROFILE.isOwner && !myTabs().some(t => t === "wheel" || t === "you")) return;
+  if (!PROFILE.isOwner && !myTabs().some(t => HIDDEN_TABS.includes(t))) return;
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   secretKeys = (secretKeys + e.key.toLowerCase()).slice(-3);

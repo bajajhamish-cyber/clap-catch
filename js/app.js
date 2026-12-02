@@ -21,7 +21,7 @@ function showScreen(name) { ["bootScreen", "authScreen", "menuScreen", "game", "
 // (cc_auth just says "someone logged in on this browser"; it costs nothing and isn't a password).
 setTimeout(() => { if (!el("bootScreen").hidden && !PROFILE) showScreen("authScreen"); }, 10000);      // just in case Firebase never answers
 function rememberLogin(on) { try { if (on) localStorage.setItem("cc_auth", "1"); else localStorage.removeItem("cc_auth"); } catch (e) {} }
-function setProfile(p) { if (!p) return; PROFILE = p; if (p.update3 && typeof setU3 === "function") setU3(true); if (!checkBan()) renderAll(); }
+function setProfile(p) { if (!p) return; PROFILE = p; if (typeof apFromProfile === "function") apFromProfile(p); if (p.update3 && typeof setU3 === "function") setU3(true); if (!checkBan()) renderAll(); }
 function onPoints(points) { if (PROFILE) { PROFILE.points = points; el("gamePoints").textContent = "⭐ " + points; } }
 
 // ---------------------------------------------------------------- login / sign up
@@ -116,7 +116,7 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
 let ogTried = false;
 function renderAll() {
   if (!PROFILE) return;
-  el("whoami").innerHTML = (PROFILE.level ? `<span class="lvChip" title="Your level"><small>LV</small><b>${PROFILE.level.level}</b></span>` : "👤 ") + esc(PROFILE.username) + wussTag(PROFILE.wuss);
+  el("whoami").innerHTML = (PROFILE.level ? `<span class="lvChip" title="Your level"><small>LV</small><b>${PROFILE.level.level}</b></span>` : "👤 ") + esc(PROFILE.username) + wussTag(PROFILE.wuss) + tagChips(PROFILE.tg);
   el("pointsLbl").textContent = "⭐ " + PROFILE.points + " points";
   el("gamePoints").textContent = "⭐ " + PROFILE.points;
   renderPlay(); renderShop(); renderInventory(); renderTrades(); renderRisk(); renderEvent(); renderPlatinum(); renderQuests(); renderLevel();
@@ -159,7 +159,7 @@ function renderFriends() {
   const order = f => f.game ? 0 : f.online ? 1 : 2;
   el("friendList").innerHTML = d.friends.length ? d.friends.slice().sort((a, b) => order(a) - order(b) || a.username.localeCompare(b.username)).map(f => {
     const canJoin = f.game && f.game.type !== "solo" && !(f.game.type === "risk" && f.game.state !== "lobby") && f.game.humans < 6;
-    return `<div class="tradeItem"><div><span class="dot ${f.game ? "ingame" : f.online ? "on" : ""}"></span><b>${esc(f.username)}</b>${wussTag(f.wuss)}
+    return `<div class="tradeItem"><div><span class="dot ${f.game ? "ingame" : f.online ? "on" : ""}"></span><b>${esc(f.username)}</b>${wussTag(f.wuss)}${tagChips(f.tg)}
       <span class="tag">Level ${f.level || 1}</span> <span class="muted small">${f.game ? gameLabel(f.game) : f.online ? "online" : "offline"}</span></div>
       <div class="row">${f.game ? `<button type="button" data-fr-join="${esc(f.uid)}" ${canJoin ? "" : "disabled"}>${canJoin ? "Join" : "Can't join"}</button>` : ""}
       <button type="button" class="secondary small" data-fr-chat="${esc(f.uid)}" data-name="${esc(f.username)}">💬 Chat${f.unread ? ` <span class="unread">${f.unread}</span>` : ""}</button>
@@ -316,7 +316,7 @@ function renderEvent() {
       P.items.map(([id, pct, r]) => P.kind === "skin"
         ? `<li><canvas class="skinprev" data-skin="${id}" width="28" height="28"></canvas> ${SKINS[id].name} ${rarityTag(r)} <span class="muted">${pct}%</span></li>`
         : `<li>${RULES[id].icon} <b>${RULES[id].name}</b> ${rarityTag(r)} <span class="muted">${pct}%</span><div class="muted small">${RULES[id].desc}</div></li>`).join("") +
-      `</ul><button data-buy-limited="${E.pack}" ${pts < P.cost ? "disabled" : ""}>Buy · ⭐ ${P.cost}</button></div>`;
+      `</ul><button data-buy-limited="${E.pack}" ${pts < priceOf("limited:" + E.pack, P.cost) ? "disabled" : ""}>Buy · ⭐ ${priceOf("limited:" + E.pack, P.cost)}</button></div>`;
   }
   el("limitedBox").innerHTML = html;
   document.querySelectorAll("[data-buy-limited]").forEach(b => b.onclick = () => buyPack("limited", b.dataset.buyLimited));
@@ -589,14 +589,16 @@ function renderShop() {
   el("abilityPacks").innerHTML = (lucky ? `<div class="warn" style="grid-column:1/-1">🍀 <b>Lucky Event:</b> legendary items are 1.5% more likely!</div>` : "") + Object.entries(ABILITY_PACKS).filter(([, p]) => !p.story || (p.story === 2 ? PROFILE.story2Unlocked : PROFILE.storyUnlocked)).map(([pid, p]) => `
     <div class="pack ${p.story ? "storyPack" : ""}"><div class="packHead">${p.icon} <b>${p.name}</b> ${p.story ? '<span class="tag">boss reward</span>' : ""}</div><div class="muted small">${p.theme}</div>
       <ul>${odds(p.items).map(([id, pct, r]) => `<li>${RULES[id].icon} ${RULES[id].name} ${rarityTag(r)} <span class="muted">${pct}%</span></li>`).join("")}</ul>
-      ${lk(packKey("ability", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("ability", pid))}</button>` : `<button data-buy-ability="${pid}" ${pts < ECON.PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.PACK_COST}</button>`}</div>`).join("") + freePackHtml();
+      ${lk(packKey("ability", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("ability", pid))}</button>` : `<button data-buy-ability="${pid}" ${pts < priceOf("ability:" + pid, ECON.PACK_COST) ? "disabled" : ""}>Buy · ⭐ ${priceOf("ability:" + pid, ECON.PACK_COST)}</button>`}</div>`).join("") + freePackHtml();
   const skinOdds = odds(SKIN_ODDS.map(o => [o[0], o[1], o[0]]));
   el("skinPacks").innerHTML = Object.entries(SKIN_PACKS).filter(([, p]) => !p.story || PROFILE.storyUnlocked).map(([pid, p]) => `
     <div class="pack ${p.story ? "storyPack" : ""}"><div class="packHead">${p.icon} <b>${p.name}</b> ${p.story ? '<span class="tag">boss reward</span>' : ""}</div>
       <div class="skinRow">${p.skins.map((sid, i) => `<div class="skinCell"><canvas class="skinprev" data-skin="${sid}" width="46" height="46"></canvas>
         <div class="small">${SKINS[sid].name}</div>${rarityTag(skinOdds[i][2])} <span class="muted small">${skinOdds[i][1]}%</span></div>`).join("")}</div>
-      ${lk(packKey("skin", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("skin", pid))}</button>` : `<button data-buy-skin="${pid}" ${pts < ECON.SKIN_PACK_COST ? "disabled" : ""}>Buy · ⭐ ${ECON.SKIN_PACK_COST}</button>`}</div>`).join("");
+      ${lk(packKey("skin", pid) || "") ? `<button disabled class="lockedBtn">🔒 Unlocks at level ${lk(packKey("skin", pid))}</button>` : `<button data-buy-skin="${pid}" ${pts < priceOf("skin:" + pid, ECON.SKIN_PACK_COST) ? "disabled" : ""}>Buy · ⭐ ${priceOf("skin:" + pid, ECON.SKIN_PACK_COST)}</button>`}</div>`).join("");
   if (PROFILE.update3 && typeof creatorPackHtml === "function") el("skinPacks").innerHTML += creatorPackHtml(pts);
+  if ((PROFILE.apacks || []).length) el("skinPacks").innerHTML += apackShopHtml(pts);
+  document.querySelectorAll("[data-buy-apack]").forEach(b => b.onclick = () => buyPack("apack", b.dataset.buyApack));
   document.querySelectorAll("[data-buy-creator]").forEach(b => b.onclick = () => buyPack("creator", "creator"));
   document.querySelectorAll("[data-buy-free]").forEach(b => b.onclick = () => buyPack("lbfree", "free"));
   if (!lk("leaders") && (!LB || Date.now() - LB.got > 120000)) { if (!lbLoading) { lbLoading = true; loadLeaders().then(() => { lbLoading = false; if (currentTab === "shop") renderShop(); }); } }
@@ -608,8 +610,8 @@ async function buyPack(kind, pid) {
   busy = true;
   try {
     const r = await api("buy", { kind, pack: pid });
-    if (kind === "lbfree") { if (LB && LB.free) LB.free.left = Math.max(0, LB.free.left - 1); showRoll("ability", r.pack, r.prize, r.rarity, r.count, r.me, r.isSkin, r.near); }
-    else showRoll(kind, pid, r.prize, r.rarity, r.count, r.me, r.isSkin, r.near);
+    if (kind === "lbfree") { if (LB && LB.free) LB.free.left = Math.max(0, LB.free.left - 1); showRoll("ability", r.pack, r.prize, r.rarity, r.count, r.me, r.isSkin, r.near, r.allBest); }
+    else showRoll(kind, pid, r.prize, r.rarity, r.count, r.me, r.isSkin, r.near, r.allBest);
   }
   catch (e) { toast(e.message, true); busy = false; }
 }
@@ -619,7 +621,8 @@ const REEL_CELL = 104, REEL_LEN = 46, REEL_AT = 38, REEL_MS = 5600;
 function packItems(kind0, pid) {
   const ev = currentEvent(), lucky = ev && ev.id === "lucky";
   let items = kind0 === "limited" ? LIMITED_PACKS[pid].items : kind0 === "ability" ? ABILITY_PACKS[pid].items
-    : kind0 === "creator" ? CREATOR_PACK.items : SKIN_PACKS[pid].skins.map((sid, i) => [sid, SKIN_ODDS[i][1], SKIN_ODDS[i][0]]);
+    : kind0 === "creator" ? CREATOR_PACK.items : kind0 === "apack" ? ((PROFILE.apacks || []).find(q => q.id === pid) || { items: [] }).items.map(x => [x[0], x[1], x[2]])
+    : SKIN_PACKS[pid].skins.map((sid, i) => [sid, SKIN_ODDS[i][1], SKIN_ODDS[i][0]]);
   return lucky && kind0 !== "limited" ? luckyOdds(items) : items;
 }
 function reelCell(id, isSkin) {
@@ -627,13 +630,13 @@ function reelCell(id, isSkin) {
   const look = isSkin ? `<canvas class="skinprev" data-skin="${id}" width="56" height="56"></canvas>` : `<div class="reelIcon">${RULES[id].icon}</div>`;
   return `<div class="reelCell r-${r}" style="--rc:${RARITY[r].color}">${look}<div class="reelName">${esc(isSkin ? SKINS[id].name : RULES[id].name)}</div></div>`;
 }
-function showRoll(kind0, pid, prize, rarity, count, newMe, isSkin, near) {
-  const pack = kind0 === "limited" ? LIMITED_PACKS[pid] : kind0 === "ability" ? ABILITY_PACKS[pid] : kind0 === "creator" ? CREATOR_PACK : SKIN_PACKS[pid];
+function showRoll(kind0, pid, prize, rarity, count, newMe, isSkin, near, allBest) {
+  const pack = kind0 === "limited" ? LIMITED_PACKS[pid] : kind0 === "ability" ? ABILITY_PACKS[pid] : kind0 === "creator" ? CREATOR_PACK : kind0 === "apack" ? (PROFILE.apacks || []).find(q => q.id === pid) || { name: "the pack" } : SKIN_PACKS[pid];
   const skin = kind0 === "skin" || kind0 === "creator" || !!isSkin;
   const items = packItems(kind0, pid), total = items.reduce((a, b) => a + b[1], 0);
   const pickRandom = () => { let r = Math.random() * total; for (const it of items) if ((r -= it[1]) < 0) return it[0]; return items[0][0]; };
   const strip = [];
-  for (let i = 0; i < REEL_LEN; i++) strip.push(i === REEL_AT ? prize : i === REEL_AT - 1 && near ? near[0] : i === REEL_AT + 1 && near ? near[1] : pickRandom());
+  for (let i = 0; i < REEL_LEN; i++) strip.push(i === REEL_AT ? prize : allBest ? allBest : i === REEL_AT - 1 && near ? near[0] : i === REEL_AT + 1 && near ? near[1] : pickRandom());
   const box = el("rollBox");
   el("rollModal").style.display = "flex"; el("rollClose").hidden = true;
   el("rollTitle").textContent = `Opening ${pack.name}…`;
@@ -681,6 +684,7 @@ function renderInventory() {
       <div><b>${SKINS[id].name}</b>${id !== "default" ? " ×" + sk[id] : ""}</div>
       ${id !== "default" ? rarityTag(SKINS[id].rarity) : "<span class='muted small'>always yours</span>"}
       <button data-equip-skin="${id}" ${id === eq ? "disabled" : ""}>${id === eq ? "Equipped" : "Equip"}</button></div>`).join("");
+  if (el("invTags")) { el("invTags").innerHTML = tagsInvHtml(); tagsInvWire(); }
   document.querySelectorAll("[data-equip-skin]").forEach(b => b.onclick = () => {
     PROFILE.equippedSkin = b.dataset.equipSkin; renderInventory();
     api("skin", { id: b.dataset.equipSkin }).then(setProfile).catch(e => toast(e.message, true));
@@ -701,6 +705,7 @@ function bundleText(b) {
   if (b && b.points) parts.push(`⭐ ${b.points} points`);
   Object.entries((b && b.abilities) || {}).forEach(([k, n]) => parts.push(`${RULES[k] ? RULES[k].icon + " " + RULES[k].name : k} ×${n}`));
   Object.entries((b && b.skins) || {}).forEach(([k, n]) => parts.push(`🎨 ${SKINS[k] ? SKINS[k].name : k} ×${n}`));
+  Object.entries((b && b.tags) || {}).forEach(([k, n]) => { const d = (PROFILE.tagDefs || {})[k]; parts.push(`🔖 ${d ? esc(d[0]) : "a tag"} ×${n}`); });
   return parts.length ? parts.join(", ") : "nothing";
 }
 let tradeTarget = null;
@@ -713,7 +718,9 @@ el("findBtn").onclick = async () => {
 function invInputs(prefix, prof) {
   const ab = prof.abilities || {}, sk = prof.skins || {}, rows = [];
   Object.keys(ab).filter(k => ab[k] > 0 && RULES[k]).forEach(k => rows.push(`<label class="tradeRow">${RULES[k].icon} ${RULES[k].name} <span class="muted">(has ${ab[k]})</span><input type="number" min="0" max="${ab[k]}" value="0" data-${prefix}-ab="${k}"></label>`));
-  Object.keys(sk).filter(k => sk[k] > 0 && SKINS[k]).forEach(k => rows.push(`<label class="tradeRow">🎨 ${SKINS[k].name} <span class="muted">(has ${sk[k]})</span><input type="number" min="0" max="${sk[k]}" value="0" data-${prefix}-sk="${k}"></label>`));
+  Object.keys(sk).filter(k => sk[k] > 0 && (SKINS[k] || /^ap_/.test(k))).forEach(k => rows.push(`<label class="tradeRow">🎨 ${SKINS[k] ? esc(SKINS[k].name) : "Admin pack skin"} <span class="muted">(has ${sk[k]})</span><input type="number" min="0" max="${sk[k]}" value="0" data-${prefix}-sk="${k}"></label>`));
+  const D = PROFILE.tagDefs || {}, tg = prof.tags || {};          // tradeable tags only
+  Object.keys(tg).filter(k => tg[k] > 0 && D[k] && D[k][2] === "trade").forEach(k => rows.push(`<label class="tradeRow">🔖${tagChip(D[k])} <span class="muted">(has ${tg[k]})</span><input type="number" min="0" max="${tg[k]}" value="0" data-${prefix}-tg="${k}"></label>`));
   return `<label class="tradeRow">⭐ Points <span class="muted">(has ${prof.points || 0})</span><input type="number" min="0" max="${prof.points || 0}" value="0" data-${prefix}-pts></label>` + rows.join("");
 }
 function renderTradeForm() {
@@ -728,6 +735,7 @@ function readBundle(prefix) {
   const p = document.querySelector(`[data-${prefix}-pts]`); if (p) b.points = +p.value || 0;
   document.querySelectorAll(`[data-${prefix}-ab]`).forEach(i => { if (+i.value > 0) b.abilities[i.getAttribute(`data-${prefix}-ab`)] = +i.value; });
   document.querySelectorAll(`[data-${prefix}-sk]`).forEach(i => { if (+i.value > 0) b.skins[i.getAttribute(`data-${prefix}-sk`)] = +i.value; });
+  document.querySelectorAll(`[data-${prefix}-tg]`).forEach(i => { if (+i.value > 0) { b.tags = b.tags || {}; b.tags[i.getAttribute(`data-${prefix}-tg`)] = +i.value; } });
   return b;
 }
 async function sendTrade() {
@@ -809,7 +817,7 @@ function renderLeaders() {
   el("lbGrid").innerHTML = LB_BOARDS.map(([k, title, unit]) => {
     const rows = (LB.boards[k] || []);
     return `<div class="card"><h3 style="margin:0">${title}</h3><ol class="lbList">${rows.length ? rows.map((r, i) =>
-      `<li class="${r.username === mine ? "me" : ""}"><span>${i + 1}. ${esc(r.username)}${wussTag(r.wuss)}</span><b>${unit === "level" ? "Level " + r.value : Number(r.value).toLocaleString()}</b></li>`).join("") : "<li class='muted'>Nobody yet</li>"}</ol></div>`;
+      `<li class="${r.username === mine ? "me" : ""}"><span>${i + 1}. ${esc(r.username)}${wussTag(r.wuss)}${tagChips(r.tg)}</span><b>${unit === "level" ? "Level " + r.value : Number(r.value).toLocaleString()}</b></li>`).join("") : "<li class='muted'>Nobody yet</li>"}</ol></div>`;
   }).join("");
   const f = LB.free || { allowed: 0, left: 0 };
   el("lbNote").innerHTML = (f.allowed ? `You were on the leaderboard at midnight: <b>${f.left}</b> of ${f.allowed} free pack${f.allowed === 1 ? "" : "s"} left (in the Shop). ` : "")

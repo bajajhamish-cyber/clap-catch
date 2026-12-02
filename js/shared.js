@@ -388,7 +388,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 6, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 7, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.
@@ -498,7 +498,7 @@ function unlocksAt(level) { return Object.entries(UNLOCKS).filter(([, u]) => u.a
 // ---- Level Maker (the World 4 reward). A level is a few settings packed into a share code (nothing is stored
 // unless someone publishes it). Both the site and the server use these, and the server always re-checks a code.
 const LMAKER = {
-  TOUR: 2,                 // the Level Maker tutorial version: everyone who hasn't watched this one sees it when they open the Level Maker
+  TOUR: 3,                 // the Level Maker tutorial version: everyone who hasn't watched this one sees it when they open the Level Maker
   TYPES: ["dodge", "catch", "boss"],
   LIMITS: { lanes: [3, 7], speed: [0.6, 1.4], waves: [3, 20], maxBalls: [1, 5], need: [3, 20], hp: [2, 15], bossWaves: [10, 40] },
   MODS: ["curve", "ghost", "bomb", "split", "glitch", "fake"],
@@ -552,7 +552,7 @@ const ARENA = { GX: 48, GY: 30, DOTS: 16, ENEMIES: 6, WPTS: 6, LINE_MAX: 60, PAT
   // ball types an enemy can throw in a set order (looping): white, red, trick (heads for another dot, then turns to the real one),
   // ghost (red, vanishes in the middle of its flight), decoy (a small see-through ball that can't hurt you)
   BALLS: { n: "White", d: "Red", t: "Trick", g: "Ghost", x: "Decoy" }, BT_MAX: 12,
-  SHAPES: 12, SH_LEGS: 8, SH_TURNS: 8, SHX: 40, SH_KINDS: { t: "Triangle", s: "Square", c: "Circle" },
+  SHAPES: 12, SH_LEGS: 8, SH_TURNS: 8, SHX: 40, FL: 10, FL_LEN: [0.5, 30], SH_KINDS: { t: "Triangle", s: "Square", c: "Circle" },
   CRACK_MS: 1000,                // a brittle dot breaks this long after you step on it
   BG: "#151821" };
 const arenaPx = (x, y) => [x * 20, 20 + y * 20];
@@ -683,6 +683,24 @@ function arenaLineBlocked(A, sec, a, b, flag, pad) {
   }
   return -1;
 }
+// where a ball is (in squares) part way (p = 0..1) through its flight: the SAME path the game draws, so a shape
+// that blocks balls stops exactly what you see. Balls fly in a small arc (1.5 squares up at the middle);
+// trick balls head for another dot first and bend to the real one.
+function arenaBallAt(b, p) {
+  let ax = b.tx, ay = b.ty;
+  if (b.tk) { const k = Math.max(0, Math.min(1, (p - 0.55) / 0.3)), e = k * k * (3 - 2 * k); ax = b.kx + (b.tx - b.kx) * e; ay = b.ky + (b.ty - b.ky) * e; }
+  return [b.fx + (ax - b.fx) * p, b.fy + (ay - b.fy) * p - Math.sin(p * Math.PI) * 1.5];
+}
+// the first p (0..1) between p0 and p1 where a ball-blocking shape stops this ball, or -1
+function arenaBallBlocked(A, sec, b, p0, p1) {
+  if (!A.sh || !A.sh.length || p1 <= p0) return -1;
+  const n = Math.max(1, Math.ceil((p1 - p0) * 40));
+  for (let k = 0; k < n; k++) {
+    const a = p0 + (p1 - p0) * k / n, c = p0 + (p1 - p0) * (k + 1) / n;
+    if (arenaLineBlocked(A, sec, arenaBallAt(b, a), arenaBallAt(b, c), "bb", 0.3) >= 0) return a;
+  }
+  return -1;
+}
 const arenaWalls = A => !!(A.sh && (A.sh.some(q => q.bp) || (A.shx || []).some(v => v[2] === "bp" && v[3])));      // shapes that stop walking: enemies keep their own walk clocks then
 // the whole level. Format: { v:2, n:name, k: white catches to win (0 = survive to the end), l: lives, sp: ball speed, i: intro line,
 //   ph: [ up to 3 phases { d: seconds, tr: transition into it, p, a, st, e } ] (all phases together: 120 seconds at most),
@@ -721,6 +739,11 @@ function arenaClean(x) {
   if (x.wm === "r" && phases.some(q => q.g != null)) { out.wm = "r"; out.k = 0; }    // win by reaching the goal dot
   phases.forEach(q => { if (out.wm !== "r") delete q.g; });
   if (x.ep) out.ep = 1;                                                              // players can see where enemies walk
+  if (x.mv === "h") out.mv = "h";                    // hop movement: W/A/S/D jump to the nearest dot that way (no arrows)
+  // flipped controls: [start second, how long] (never overlapping)
+  const fl = []; (Array.isArray(x.fl) ? x.fl : []).filter(Array.isArray).map(f => [sec(f[0]), Math.round(lmClamp(f[1], A.FL_LEN, 3) * 10) / 10]).sort((a, b) => a[0] - b[0])
+    .forEach(f => { if (fl.length >= A.FL || f[0] >= end) return; const last = fl[fl.length - 1]; if (last && f[0] < last[0] + last[1]) return; f[1] = Math.min(f[1], Math.round((end - f[0]) * 10) / 10); fl.push(f); });
+  if (fl.length) out.fl = fl;
   const S = arenaShapesClean(x, end);
   if (S.sh.length) { out.sh = S.sh; if (S.shx.length) out.shx = S.shx; }
   return out;
@@ -729,6 +752,24 @@ function arenaClean(x) {
 function arenaStarts(A) { const s = []; A.ph.reduce((t, q) => { s.push(t); return t + q.d; }, 0); return s; }
 function arenaEnd(A) { return A.ph.reduce((t, q) => t + q.d, 0); }
 function arenaPhaseAt(A, sec) { const s = arenaStarts(A); let i = 0; while (i + 1 < s.length && sec >= s[i + 1]) i++; return i; }
+// are the controls flipped at this second of the timeline?
+function arenaFlipped(A, sec) { return !!(A.fl && A.fl.some(f => sec >= f[0] && sec < f[0] + f[1])); }
+// hop movement: the nearest dot in a direction ("u" up, "d" down, "l" left, "r" right) from dot `from`, or -1.
+// Anything up to about 70 degrees off counts, but the further off to the side a dot is, the further away it "feels":
+// so a dot straight that way beats a slightly closer one at an angle.
+const HOP_DIR = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] }, HOP_FLIP = { u: "d", d: "u", l: "r", r: "l" };
+function arenaHop(P, from, dir) {
+  const a = P.p[from], v = HOP_DIR[dir]; if (!a || !v) return -1;
+  let best = -1, bestS = Infinity;
+  P.p.forEach((q, k) => {
+    if (k === from || !q) return;
+    const dx = q[0] - a[0], dy = q[1] - a[1], along = dx * v[0] + dy * v[1], perp = Math.abs(dx * v[1] - dy * v[0]);
+    if (along <= 0.01 || perp > along * 3) return;
+    const sc = Math.hypot(dx, dy) * (1 + perp / along);
+    if (sc < bestS - 1e-9) { bestS = sc; best = k; }
+  });
+  return best;
+}
 // where an enemy is after ms milliseconds: walks its path and back again (ping-pong)
 function arenaPos(e, ms) {
   const pts = [[e.x, e.y], ...(e.m || [])];
@@ -755,19 +796,25 @@ function levelFromCode(code) {        // null if it isn't a real level code
 }
 // ---- Daily minigame: one each day (changes at midnight Canberra time), in this order. Admins can pick the next one.
 const MINI = {
-  ORDER: ["color", "ultra", "duel", "tag", "clicker"],
-  NAMES: { color: "Color Mode", ultra: "Ultra Boss", duel: "Dodgeball", tag: "Buildups", clicker: "Idle Clicker" },
-  ICONS: { color: "🎨", ultra: "🐉", duel: "🔴", tag: "🧟", clicker: "🟦" },
+  // (new ones go on the END, so the days already planned don't move)
+  ORDER: ["color", "ultra", "duel", "tag", "clicker", "react", "memory", "king"],
+  NAMES: { color: "Color Mode", ultra: "Ultra Boss", duel: "Dodgeball", tag: "Buildups", clicker: "Idle Clicker", react: "Reaction Clap", memory: "Memory Lanes", king: "King of the Dot" },
+  ICONS: { color: "🎨", ultra: "🐉", duel: "🔴", tag: "🧟", clicker: "🟦", react: "⚡", memory: "🧠", king: "👑" },
   DESC: {
     color: "A colour is called out. Get onto that colour before the timer runs out, or you're out. It gets faster every round. Everyone still in at the end gets 30 points.",
     ultra: "Everyone in the game against one giant boss. Doors open at 11:15 am (Canberra time), the boss attacks from 11:20 to 11:30 am. Get hit once and you're out. Everyone still standing at 11:30 gets 120 points.",
     duel: "1 on 1, one ball. Throw it down your lane, dodge theirs. The lanes shrink and the ball gets faster. Winner gets 50 points.",
     tag: "One random player is IT. Get touched and you're IT too. Last one standing wins 100 points. Stay to the end: +10 (+20 for whoever started as IT). Leave mid-game: -5 (-10 for the first IT).",
     clicker: "Click to make squares and buy upgrades that make more. New upgrades unlock as you go. Whoever has the most squares at midnight wins 800 points. Squares don't carry over to next time.",
+    react: "Wait for CLAP! then clap (Space) as fast as you can. Clap too early, or on a fake word like CLAM!, and you lose a point. 8 rounds: fastest gets 3, then 2, then 1. Most points wins 60. Stay to the end: +5.",
+    memory: "Dots light up one at a time. Click them (or press 1-9) in the same order. One more every round. Get one wrong and you're out. Last one standing wins 80. +2 for every round you get right.",
+    king: "One gold dot. Stand on it ALONE to score a point a second (two people on it: nobody scores). Shift = dash, which shoves people out of the way. It moves every 15 seconds. Most points after 100 seconds wins 80 (2nd: 40, 3rd: 20).",
   },
-  SLOTS: { color: 8, tag: 8, duel: 2 },
+  SLOTS: { color: 8, tag: 8, duel: 2, react: 8, memory: 8, king: 8 },
+  REACT_ROUNDS: 8, REACT_WIN: 60, REACT_STAY: 5, MEM_WIN: 80, MEM_ROUND: 2, MEM_ROUNDS: 12, KING_PTS: [80, 40, 20], KING_STAY: 5, KING_SECS: 100, KING_DASH_CD: 5000,
   COLOR_PTS: 30, ULTRA_PTS: 120, DUEL_PTS: 50, TAG_WIN: 100, TAG_STAY: 10, TAG_IT_STAY: 20, TAG_LEAVE: 5, TAG_IT_LEAVE: 10, CLICK_WIN: 800,
   ULTRA_JOIN: [11, 15], ULTRA_START: [11, 20], ULTRA_END: [11, 30],
+  DASH_MS: 180, DASH_X: 3.5, DASH_CD: 10000,     // Ultra Boss dash (Shift): 3.5x speed for 0.18s, then 10 seconds to recharge
   // In this order. The first two are open from the start; each one after that unlocks once you own the one before it.
   // click: squares added per click, auto: squares per second, boost: doubles all your squares per second.
   CLICK_UPGRADES: {

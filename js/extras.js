@@ -249,7 +249,7 @@ function creatorPackHtml(pts) {
   return `<div class="pack storyPack"><div class="packHead"><b>${CREATOR_PACK.name}</b> <span class="tag">World 3 reward</span></div>
     <div class="skinRow">${CREATOR_PACK.items.map(([sid, pct, r]) => `<div class="skinCell"><canvas class="skinprev" data-skin="${sid}" width="46" height="46"></canvas>
       <div class="small">${esc(SKINS[sid] ? SKINS[sid].name : sid)}</div>${rarityTag(r)} <span class="muted small">${pct}%</span></div>`).join("")}</div>
-    <button data-buy-creator="1" ${pts < CREATOR_PACK.cost ? "disabled" : ""}>Buy · ${CREATOR_PACK.cost}</button></div>`;
+    <button data-buy-creator="1" ${pts < priceOf("creator", CREATOR_PACK.cost) ? "disabled" : ""}>Buy · ⭐ ${priceOf("creator", CREATOR_PACK.cost)}</button></div>`;
 }
 
 // ---------------------------------------------------------------- the plainer look: no emoji stuck in front of text

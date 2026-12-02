@@ -128,9 +128,9 @@
   </div>
 
   <div id="tab-shop" class="tab" hidden>
-    <h3>Ability packs <span class="muted small">⭐ 50 each</span></h3>
+    <h3>Ability packs</h3>
     <div id="abilityPacks" class="packs"></div>
-    <h3>Skin packs <span class="muted small">⭐ 100 each</span></h3>
+    <h3>Skin packs</h3>
     <div id="skinPacks" class="packs"></div>
   </div>
 
@@ -139,6 +139,7 @@
     <div id="invAbilities"></div>
     <h3>Skins</h3>
     <div id="invSkins" class="skinGrid"></div>
+    <div id="invTags"></div>
     <div id="invAccWrap" hidden><h3>Accessories</h3><div id="invAcc"></div></div>
   </div>
 
@@ -205,7 +206,7 @@
       <div class="mkTimeline">
         <div class="row" style="justify-content:space-between"><div><b>Timeline</b> <span class="muted small" id="tlInfo"></span> <span class="muted small" id="arPhLabel"></span></div>
           <div class="row"><button type="button" class="secondary" id="tlAddPhase">+ Phase</button><button type="button" class="secondary" id="tlDelPhase">Delete this phase</button></div></div>
-        <canvas id="tlCanvas" width="960" height="236"></canvas>
+        <canvas id="tlCanvas" width="960" height="286"></canvas>
         <div class="muted small">Click a phase to edit it, drag its right edge to change its length. On the other rows, click to add, drag to move, click to change. Shapes row: select a shape first.</div>
         <div id="tlBox" class="card mkEnemy" hidden></div>
       </div>
@@ -417,8 +418,12 @@
     <button type="button" data-atab="ann" id="annTabBtn" hidden>Announcements</button>
     <button type="button" data-atab="og" id="ogTabBtn" hidden>OG skins</button>
     <button type="button" data-atab="stats" id="statsTabBtn" hidden>📊 Stats</button>
+    <button type="button" data-atab="packs" id="packsTabBtn" hidden>🎨 Skin packs</button>
+    <button type="button" data-atab="prices" id="pricesTabBtn" hidden>🏷️ Shop prices</button>
+    <button type="button" data-atab="tags" id="tagsTabBtn" hidden>🔖 Tags</button>
     <button type="button" data-atab="wheel" id="wheelTabBtn" hidden>🎡 Wheel</button>
     <button type="button" data-atab="you" id="youTabBtn" hidden>You</button>
+    <button type="button" data-atab="log" id="logTabBtn" hidden>📜 Admin log</button>
     <button type="button" data-atab="admins" id="adminsTabBtn" hidden>👑 Admins</button>
   </nav>
   <div class="adminMain">
@@ -451,9 +456,10 @@
   <div class="card" id="adminNearCard">
     <h3 style="margin-top:0">🎯 Near miss next spin</h3>
     <div class="muted small">On their next pack, the rarest item in it lands right next to theirs (one side, or both sides for a double).
-      Whatever they actually get is still rolled normally (or the rarest, if they also have a lucky spin). They aren't told.</div>
+      Whatever they actually get is still rolled normally (or the rarest, if they also have a lucky spin). They aren't told.
+      <span id="adminNearAllNote" hidden>"Everything else is the best item" (just you and kythor): every other item on the spinning strip is the rarest one.</span></div>
     <div class="row"><input id="adminNearUser" placeholder="Username" maxlength="16">
-      <select id="adminNearLevel"><option value="1">Near miss</option><option value="2">Double near miss</option></select>
+      <select id="adminNearLevel"><option value="1">Near miss</option><option value="2">Double near miss</option><option value="3" id="adminNearAll" hidden>Everything else is the best item</option></select>
       <button type="button" id="adminNearBtn">Set</button></div>
     <div id="adminNearList" class="small"></div>
   </div>
@@ -566,12 +572,51 @@
   </div>
   <div class="adminPane" data-apane="admins" hidden>
     <div class="card">
-      <h3 style="margin-top:0">👑 Admins</h3>
-      <div class="muted small">Give people admin and pick which tabs they get. Wheel and You stay hidden for them too until they type L, I, O. You always have every tab.</div>
+      <h3 style="margin-top:0">👑 Make someone an admin</h3>
+      <div class="muted small">Pick a preset to tick the boxes for you, then change anything you like. Hidden tabs (Wheel, You, Admin log, Admins) only show for them after L, I, O.</div>
       <div class="row" style="margin-top:8px"><input id="admNewUser" placeholder="Username" maxlength="16"><button type="button" id="admAdd">Make admin</button></div>
-      <div class="admTabs" id="admNewTabs"></div>
+      <div id="admNewBox"></div>
+      <div id="admPresetEdit" class="row small" hidden style="margin-top:6px"><span class="muted">Change a preset to the boxes ticked above:</span><select id="admPresetPick"></select><button type="button" class="secondary small" id="admPresetSave">Save as this preset</button><button type="button" class="ghost small" id="admPresetReset">Reset all presets</button></div>
     </div>
     <div class="card"><h3 style="margin-top:0">Who has what</h3><div id="admList"></div></div>
+  </div>
+  <div class="adminPane" data-apane="log" hidden>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">📜 What admins did (last 6 hours)</h3><button type="button" class="secondary" id="logRefresh">Refresh</button></div>
+      <div class="muted small">Every admin action, newest first. 🚨 = the detector took someone's powers away.</div>
+      <div id="logList" class="small" style="margin-top:6px"></div>
+    </div>
+  </div>
+  <div class="adminPane" data-apane="tags" hidden>
+    <div class="card">
+      <h3 style="margin-top:0">🔖 Make a tag</h3>
+      <div class="muted small">Tags show next to people's names. <b>Tradeable</b>: they choose to wear it and can trade it. <b>Locked on</b>: it shows all the time and can't be taken off or traded. Everyone shows 3 tags at most (WUSS counts). Only bajajhamish can make, give or delete RICH or WUSS tags (or anything that looks like them).</div>
+      <div class="row" style="margin-top:8px"><input id="tagName" placeholder="Tag name" maxlength="14"><input id="tagCol" type="color" value="#ffb300"><select id="tagKind"><option value="trade">Tradeable</option><option value="lock">Locked on (permanent)</option></select><button type="button" id="tagMake">Make tag</button></div>
+      <div id="tagPrev" class="small" style="margin-top:4px"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Give or take a tag</h3>
+      <div class="row"><select id="tagGivePick"></select><input id="tagGiveUser" placeholder="Username" maxlength="16"><button type="button" id="tagGiveBtn">Give</button><button type="button" class="secondary" id="tagTakeBtn">Take one away</button></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">All tags</h3><div id="tagList" class="small"></div></div>
+  </div>
+  <div class="adminPane" data-apane="prices" hidden>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">🏷️ Shop prices</h3><button type="button" id="priceSave">Save prices</button></div>
+      <div class="muted small">Leave a box empty for the normal price. Players see new prices straight away (it costs nothing extra).</div>
+      <div id="priceList" class="small" style="margin-top:6px"></div>
+    </div>
+  </div>
+  <div class="adminPane" data-apane="packs" hidden>
+    <div class="card">
+      <h3 style="margin-top:0" id="apHead">🎨 Make a skin pack</h3>
+      <div class="muted small">1 to 5 skins. Each needs a name, a rarity, its chance (all together: 100%) and a picture (shrunk to 128×128). Players buy it with points and see the odds. It isn't in the shop until you press "Put in shop".</div>
+      <div class="row" style="margin-top:8px"><input id="apName" placeholder="Pack name" maxlength="24"><label>Price ⭐ <input id="apCost" type="number" min="1" max="100000" value="150" style="width:90px"></label></div>
+      <div id="apSkins"></div>
+      <div class="row"><button type="button" class="secondary small" id="apAddSkin">+ Add a skin</button><span id="apTotal" class="small"></span></div>
+      <div class="row"><button type="button" id="apSave">Save pack</button><button type="button" class="ghost" id="apNew" hidden>Start a new one instead</button></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Packs</h3><div id="apList" class="small"></div></div>
   </div>
   <div class="adminPane" data-apane="you" hidden>
     <div class="card">
@@ -638,6 +683,21 @@
 <div id="newsModal"><div class="box">
   <h2>What's new</h2>
   <div id="newsBody">
+    <h3>🎮 3 new daily minigames</h3>
+    <ul>
+      <li><b>⚡ Reaction Clap</b>: wait for CLAP! and press Space faster than everyone. Fake words like CLAM! catch you out.</li>
+      <li><b>🧠 Memory Lanes</b>: dots light up one by one; click them in the same order. One more each round. Last one standing wins.</li>
+      <li><b>👑 King of the Dot</b>: stand on the gold dot alone to score. Shift dashes and shoves people off it.</li>
+      <li><b>Ultra Boss</b> has a dash now too: press <b>Shift</b> while moving (10 seconds to recharge).</li>
+    </ul>
+    <h3>🔖 Tags</h3>
+    <ul><li>Admins can give out tags that show next to your name. Some can be traded, some stay on for good. You show 3 at most: pick which ones in your Inventory.</li></ul>
+    <h3>🛠️ Level Maker: hop levels and flipped controls</h3>
+    <ul>
+      <li>New <b>Moving</b> setting: W A S D hop to the nearest dot in that direction (no arrows needed).</li>
+      <li>A new <b>Controls</b> row on the timeline flips the controls for a while.</li>
+      <li>Shapes that block balls now stop exactly the ball you see (it used to miss some).</li>
+    </ul>
     <h3>🛠️ The Level Maker, upgraded</h3>
     <ul>
       <li>A cleaner editor: tools along the top, the board, and a <b>settings panel</b> on the right for whatever you pick. Less scrolling.</li>
@@ -749,6 +809,7 @@
 <script src="js/config.js"></script>
 <script src="js/shared.js"></script>
 <script src="js/skins.js"></script>
+<script src="js/tags.js"></script>
 <script src="js/keys.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game-net.js"></script>
