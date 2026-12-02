@@ -27,6 +27,7 @@ async function api(op, args) {
   }
   if (j.limit) { showLimit(j.limit); throw new Error("The game is resting until its daily limit resets"); }
   if (!j.ok) throw new Error(j.error || "Something went wrong");
+  if (j.data && j.data.__warn) { const w = j.data.__warn; delete j.data.__warn; setTimeout(() => adminWarn(w), 0); }      // the admin detector: one more and you lose your powers
   return j.data;
 }
 
@@ -89,3 +90,11 @@ function showLimit(kind) {
   const again = document.getElementById("limitAgain");
   if (again) again.onclick = async () => { again.disabled = true; again.textContent = "Checking…"; const r = await askLimit(); if (!r) location.reload(); else { again.disabled = false; again.textContent = "Still resting. Check again"; } };
 }
+// a warning that stays up until it's closed (so it isn't missed under other messages)
+function adminWarn(msg) {
+  let b = document.getElementById("adminWarnBox");
+  if (!b) { b = document.createElement("div"); b.id = "adminWarnBox"; document.body.appendChild(b); }
+  b.innerHTML = `<div>${String(msg).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}</div><button type="button">OK</button>`;
+  b.style.display = "flex"; b.querySelector("button").onclick = () => { b.style.display = "none"; };
+}
+

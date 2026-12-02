@@ -821,3 +821,5 @@ body.u3 .authCard { margin-top: 12px; border-top: 3px solid #d6452b; }
 #admPresetEdit { gap: 6px; align-items: center; flex-wrap: wrap; }
 #admPresetEdit select { width: auto; flex: 0 0 auto; }
 #adminPanel input[type=color] { width: 48px !important; height: 38px; padding: 2px; flex: 0 0 auto; }
+#adminWarnBox { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 400; display: none; gap: 12px; align-items: center; max-width: min(560px, 92vw); background: #4a2a00; border: 2px solid #ffb300; color: #fff3e0; border-radius: 10px; padding: 12px 14px; font-size: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#adminWarnBox button { flex: 0 0 auto; }
