@@ -70,11 +70,11 @@ auth.onAuthStateChanged(async user => {
     let maker = 0; try { maker = +sessionStorage.getItem("cc_open_maker") || 0; sessionStorage.removeItem("cc_open_maker"); } catch (e) {}
     if (maker && !inGame && PROFILE.story4Unlocked) setTimeout(() => openMaker(), 300);
     if (again && !nextLv && !inGame && el("banScreen").hidden) enterRoom(async () => rogueRoomKey());
-    let miniAgain = 0; try { miniAgain = +sessionStorage.getItem("cc_mini_again") || 0; sessionStorage.removeItem("cc_mini_again"); } catch (e) {}
-    loadMiniInfo().then(() => { if (miniAgain && !inGame && el("banScreen").hidden) playMini(); });
+    let miniAgain = ""; try { miniAgain = sessionStorage.getItem("cc_mini_again") || ""; sessionStorage.removeItem("cc_mini_again"); } catch (e) {}
+    loadMiniInfo().then(() => { if (miniAgain && !inGame && el("banScreen").hidden) playMini(miniAgain === "1" ? undefined : miniAgain); });
     if (typeof loadLvlFeed === "function") loadLvlFeed();
     if (p.tutorialDone === false && !tutAutoShown) { tutAutoShown = true; openTutorial(true, p.tutorialSeenBefore); }
-    if (p.whatsNew && !newsAutoShown && !inGame) { newsAutoShown = true; el("newsModal").style.display = "flex"; }      // "What's new" page: players who have played before, once
+    if (p.whatsNew && !newsAutoShown && !inGame && !tutAutoShown) { newsAutoShown = true; el("newsModal").style.display = "flex"; }      // "What's new" page: players who have played before, once
     refreshTrades();
   } catch (e) { el("authErr").textContent = "Couldn't load your account: " + e.message; showScreen("authScreen"); }
 });
@@ -143,7 +143,8 @@ async function refreshFriends() { try { friendData = await api("friendsList"); r
 function gameLabel(g) {
   if (!g) return "";
   if (g.type === "solo") return "playing on their own (Story or Bot Grind)";
-  if (g.type === "pub") return `in a matchmade game (${g.humans}/6)`;
+  if (g.type === "pub" || g.type === "pubn") return `in a matchmade game (${g.humans}/6)`;
+  if (g.type.startsWith("m_") || g.type === "mini") return `in the daily minigame${g.state === "lobby" ? " (waiting to start)" : " (you can watch, then play the next one together)"}`;
   if (g.type === "risk") return g.state === "lobby" ? `in a High Risk lobby, stake ⭐ ${g.stake} (${g.humans}/6)` : "in a High Risk game (started)";
   return `in a private room (${g.humans}/6)`;
 }
@@ -158,10 +159,11 @@ function renderFriends() {
     <button type="button" class="secondary" data-fr-cancel="${esc(f.uid)}">Cancel</button></div>`).join("");
   const order = f => f.game ? 0 : f.online ? 1 : 2;
   el("friendList").innerHTML = d.friends.length ? d.friends.slice().sort((a, b) => order(a) - order(b) || a.username.localeCompare(b.username)).map(f => {
-    const canJoin = f.game && f.game.type !== "solo" && !(f.game.type === "risk" && f.game.state !== "lobby") && f.game.humans < 6;
+    const mini = f.game && (f.game.type.startsWith("m_") || f.game.type === "mini");          // minigames: join, or watch if it's started
+    const canJoin = f.game && f.game.type !== "solo" && !(f.game.type === "risk" && f.game.state !== "lobby") && (mini || f.game.humans < 6);
     return `<div class="tradeItem"><div><span class="dot ${f.game ? "ingame" : f.online ? "on" : ""}"></span><b>${esc(f.username)}</b>${wussTag(f.wuss)}${tagChips(f.tg)}
       <span class="tag">Level ${f.level || 1}</span> <span class="muted small">${f.game ? gameLabel(f.game) : f.online ? "online" : "offline"}</span></div>
-      <div class="row">${f.game ? `<button type="button" data-fr-join="${esc(f.uid)}" ${canJoin ? "" : "disabled"}>${canJoin ? "Join" : "Can't join"}</button>` : ""}
+      <div class="row">${f.game ? `<button type="button" data-fr-join="${esc(f.uid)}" ${canJoin ? "" : "disabled"}>${canJoin ? (mini && f.game.state !== "lobby" ? "👀 Watch" : "Join") : "Can't join"}</button>` : ""}
       <button type="button" class="secondary small" data-fr-chat="${esc(f.uid)}" data-name="${esc(f.username)}">💬 Chat${f.unread ? ` <span class="unread">${f.unread}</span>` : ""}</button>
       ${PROFILE.world4 ? `<button type="button" class="secondary small" data-fr-levels="${esc(f.uid)}">🏁 Levels beaten</button>` : ""}
       <button type="button" class="ghost small" data-fr-remove="${esc(f.uid)}" data-name="${esc(f.username)}">Remove</button></div></div>`;
@@ -172,8 +174,22 @@ function renderFriends() {
   document.querySelectorAll("[data-fr-cancel]").forEach(b => b.onclick = () => act("friendCancel", { uid: b.dataset.frCancel }));
   document.querySelectorAll("[data-fr-remove]").forEach(b => b.onclick = () => { if (confirm(`Remove ${b.dataset.name} from your friends?`)) act("friendRemove", { uid: b.dataset.frRemove }, "Removed"); });
   document.querySelectorAll("[data-fr-chat]").forEach(b => b.onclick = () => openDm(b.dataset.frChat, b.dataset.name));
-  document.querySelectorAll("[data-fr-join]").forEach(b => b.onclick = () => enterRoom(async () => (await api("joinFriend", { uid: b.dataset.frJoin })).key));
+  document.querySelectorAll("[data-fr-join]").forEach(b => b.onclick = () => friendJoin(b.dataset.frJoin));
   document.querySelectorAll("[data-fr-levels]").forEach(b => b.onclick = () => showBeaten(b.dataset.frLevels));
+}
+// Join on a friend: their game, or their daily minigame (to play, or to watch it if it's started, then play the next one together)
+async function friendJoin(uid) {
+  if (busy) return;
+  let r; try { r = await api("joinFriend", { uid }); } catch (e) { toast(e.message, true); return; }
+  if (r.type && (r.type.startsWith("m_") || r.type === "mini")) {
+    busy = true;
+    const fname = ((friendData.friends || []).find(f => f.uid === uid) || {}).username || "your friend";
+    try { MG_WATCH = r.watch ? { friend: fname, mode: r.type.startsWith("m_") ? r.type.slice(2) : null } : null; await joinMini(r.key, r.watch); }
+    catch (e) { MG_WATCH = null; toast(e.message, true); showScreen("menuScreen"); }
+    finally { busy = false; }
+    return;
+  }
+  enterRoom(async () => r.key);
 }
 // a friend's beaten Level Maker levels (newest first, last 50)
 async function showBeaten(uid) {
@@ -577,7 +593,8 @@ function joinFromMenu() {
   try { localStorage.setItem("cc_room", code); } catch (e) {}
   enterRoom(async () => (chosenMode === "competitive" ? "COMP" : "CAS") + code);
 }
-el("matchBtn").onclick = () => enterRoom(async () => (await api("match")).key);
+el("matchBtn").onclick = () => enterRoom(async () => (await api("match", { maps: true })).key);         // the new competitive: maps + voting
+el("matchOldBtn").onclick = () => enterRoom(async () => (await api("match")).key);                       // the original, without maps
 el("leaveBtn").onclick = () => location.reload();   // leaving = reload; the server removes you
 
 // ---------------------------------------------------------------- shop

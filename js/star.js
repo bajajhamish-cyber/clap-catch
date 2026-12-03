@@ -1,7 +1,7 @@
 // ======================================================================
 //  star.js: the Bonus Star. Every 10 minutes it pops up somewhere on
 //  everyone's screen at the same moment (menu or mid-game) for 60 seconds.
-//  Click it for points: 5 (80%), 10 (15%) or 25 (5%), rolled by the server.
+//  Click it: points, or 2x points from games for a while (the odds are in STAR.ODDS, rolled by the server).
 // ======================================================================
 (function () {
   const el2 = document.createElement("div");
@@ -30,7 +30,12 @@
     try {
       const r = await api("starClaim", { w });
       try { localStorage.setItem("cc_star", String(w)); } catch (x2) {}
-      hide(); pop(`+${r.n} ⭐`, x, y, r.n >= 25 ? "big" : r.n >= 10 ? "mid" : "");
+      hide();
+      if (r.boost) {                // 2x points from games for a while
+        pop(`2x points · ${r.boost >= 60 ? r.boost / 60 + " hour" : r.boost + " min"}!`, x, y, r.boost >= 60 ? "big" : "mid");
+        PROFILE.boostUntil = r.boostUntil;
+        if (inGame && typeof send === "function") send({ t: "boost" });       // tell the game you're in
+      } else pop(`+${r.n} ⭐`, x, y, r.n >= 25 ? "big" : r.n >= 10 ? "mid" : "");
       if (typeof onPoints === "function") onPoints(r.me.points);
       if (!inGame) setProfile(r.me); else PROFILE.points = r.me.points;
     } catch (err) {
@@ -39,6 +44,14 @@
     }
     busy = false;
   });
+  // 2x points: a little badge with how long's left
+  const badge = document.createElement("div"); badge.id = "boostBadge"; badge.hidden = true; badge.title = "From a Bonus Star: points you win in games count double";
+  document.body.appendChild(badge);
+  setInterval(() => {
+    const left = PROFILE && PROFILE.boostUntil ? PROFILE.boostUntil - Date.now() : 0;
+    badge.hidden = !(left > 0);
+    if (left > 0) { const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60; badge.textContent = `⚡ 2x points · ${m}:${String(sec).padStart(2, "0")}`; }
+  }, 1000);
   function pop(text, x, y, cls) {
     const p = document.createElement("div");
     p.className = "starPop " + cls; p.textContent = text; p.style.left = x; p.style.top = y;

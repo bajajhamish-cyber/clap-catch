@@ -19,6 +19,7 @@ async function hubConnect() {
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.t === "ann") { pollAnn(true); hubMe(); }
     else if (m.t === "me") hubMe();
+    else if (m.t === "mini") { if (typeof loadMiniInfo === "function" && PROFILE && !inGame) setTimeout(loadMiniInfo, Math.random() * 1500); }
   };
   ws.onclose = ws.onerror = () => { if (hubWs !== ws) return; hubWs = null; HUB_OK = false; clearInterval(hubPing); hubRetry(); };
 }

@@ -112,9 +112,10 @@
     </div>
     <div id="loadoutSummary" class="card small"></div>
     <div id="matchBox" class="card">
-      <button id="matchBtn" class="big">🔎 Find a match <span class="small">(earns points)</span></button>
+      <button id="matchBtn" class="big">🗺️ Play competitive new <span class="small">(maps + voting · 2x points)</span></button>
+      <button id="matchOldBtn" class="big thin secondary">Play original mode <span class="small">without maps or the new changes · 2x points</span></button>
       <div id="teamNote" class="small" style="color:#ffd27a;margin-bottom:6px"></div>
-      <div class="muted small" data-u3="Plays with whoever's online. If nobody joins within 25 seconds, bots fill the empty spots.">Puts you in a room with other players. If nobody else is online after 25 seconds, 4 bots join so you can still play for points. Most bots are medium; hard ones are rare (10%), easy ones 25%.</div>
+      <div class="muted small" data-u3="Plays with whoever's online. The new mode votes on a map and the rules (bots or not) before every round; the original doesn't. If nobody joins within 25 seconds, bots fill the empty spots.">Puts you in a room with other players. If nobody else is online after 25 seconds, 4 bots join so you can still play for points. Most bots are medium; hard ones are rare (10%), easy ones 25%.</div>
     </div>
     <div class="card" id="privateBox">
       <div id="privateLock" class="muted"></div>
@@ -358,7 +359,7 @@
     <button id="voteBotsBtn" style="display:none">🤖 Vote: add bots</button>
     <button type="button" id="gameKeysBtn" class="ghost" onclick="openKeys()">⌨️ Keys</button>
   </div>
-  <canvas id="c" width="960" height="640"></canvas>
+  <div id="cWrap"><canvas id="c" width="960" height="640"></canvas><div id="votePanel" hidden></div></div>
   <div id="controls">
     <b>Holding the ball:</b> aim with <kbd>mouse</kbd> or <kbd>A</kbd>/<kbd>D</kbd> · hold <kbd>Space</kbd> to charge, let go early to fake<br>
     <b>Everyone else:</b> <kbd>B</kbd> clap · <kbd>Space</kbd> catch · <b>Abilities:</b> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> (stolen extras: <kbd>U</kbd> <kbd>I</kbd> <kbd>O</kbd>) · <kbd>Esc</kbd> cancel picking<br>
@@ -436,6 +437,12 @@
     <div class="muted small" id="adminMiniNowNote" hidden><b>Switch to it now</b> changes today's minigame straight away. Every game of the old one stops, and nobody gets points for it (an Idle Clicker's squares are wiped and nobody wins it today). The list carries on in order from the new one.</div>
     <div class="row" id="adminMiniOffRow" style="margin-top:8px" hidden><button type="button" class="secondary" id="adminMiniOff">Turn the daily minigame off</button></div>
     <div id="adminMiniOffNote" class="small" style="color:#ffb86b"></div>
+    <div id="adminMiniOwner" hidden style="margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:10px">
+      <div class="small"><b>2nd minigame today</b> <span class="muted">(on top of today's, until midnight)</span>: <span id="adminExtraNow">none</span></div>
+      <div class="row"><select id="adminExtraPick"></select><button type="button" id="adminExtraSet">Add it</button><button type="button" class="secondary" id="adminExtraOff" hidden>Take it away</button></div>
+      <div class="small" style="margin-top:8px"><b>🐉 Ultra Boss run</b> <span class="muted">(any time: 5 minutes to get in, then 10 minutes)</span>: <span id="adminUltraNow">not running</span></div>
+      <div class="row"><button type="button" id="adminUltraRun">Run the Ultra Boss now</button><button type="button" class="danger" id="adminUltraStop" hidden>Stop it</button></div>
+    </div>
   </div>
   <div class="card" id="adminUpdateCard" hidden>
     <h3 style="margin-top:0">New update</h3>
@@ -683,11 +690,27 @@
 <div id="newsModal"><div class="box">
   <h2>What's new</h2>
   <div id="newsBody">
-    <h3>🎮 3 new daily minigames</h3>
+    <h3>🗺️ Competitive: maps and voting</h3>
     <ul>
-      <li><b>⚡ Reaction Clap</b>: wait for CLAP! and press Space faster than everyone. Fake words like CLAM! catch you out.</li>
+      <li><b>Play competitive new</b>: before every round, vote for 1 of 3 maps (Space, Open World, Water, Chaos Lightning, Regular Grounds, Lava, Wheel, Spinnnnnnnn), then on <b>No abilities</b> (80%) and <b>Bots</b> (51%).</li>
+      <li>The winner has 10 seconds to add or remove a passive, and the next vote shows everyone what changed.</li>
+      <li><b>Play original mode</b> is the game without maps. Both give <b>2x points</b>.</li>
+    </ul>
+    <h3>🎮 Minigames</h3>
+    <ul>
+      <li>New: <b>🌋 Floor is Lava</b>, <b>🚦 Red Light Green Light</b> and <b>🔦 Lights Out</b> (hide and seek in the dark: hunters have torches).</li>
+      <li><b>Ultra Boss</b>: 3 lives. <b>King of the Dot</b>: points are shared on the dot, and cubes are solid. <b>Reaction Clap</b>: people only. <b>Dodgeball</b>: you can see yourself again.</li>
+      <li>Join a friend's minigame to <b>watch</b> it, then play the next one together. Some days have a 2nd minigame, and surprise Ultra Boss runs.</li>
+    </ul>
+    <h3>⭐ Bonus Star: 2x points</h3>
+    <ul><li>It can give 2x points from games for 5 minutes, 10 minutes, or (rarely) an hour.</li></ul>
+    <h3>🧱 Level Maker: shapes for one phase</h3>
+    <ul><li>A shape can show in one phase or every phase (<b>Shows in</b>). Old levels are unchanged.</li></ul>
+    <h3>🎮 3 new daily minigames (last update)</h3>
+    <ul>
+      <li><b>⚡ Reaction Clap</b>: people only (needs 2 players). Wait for CLAP! and press Space faster than everyone. Fake words like CLAM! catch you out.</li>
       <li><b>🧠 Memory Lanes</b>: dots light up one by one; click them in the same order. One more each round. Last one standing wins.</li>
-      <li><b>👑 King of the Dot</b>: stand on the gold dot alone to score. Shift dashes and shoves people off it.</li>
+      <li><b>👑 King of the Dot</b>: stand on the gold dot to score (shared if others are on it). Cubes are solid: Shift dashes and shoves people off it.</li>
       <li><b>Ultra Boss</b> has a dash now too: press <b>Shift</b> while moving (10 seconds to recharge).</li>
     </ul>
     <h3>🔖 Tags</h3>
@@ -814,6 +837,7 @@
 <script src="js/net.js"></script>
 <script src="js/game-net.js"></script>
 <script src="js/game-draw.js"></script>
+<script src="js/maps.js"></script>
 <script src="js/story-draw.js"></script>
 <script src="js/sfx.js"></script>
 <script src="js/look.js"></script>

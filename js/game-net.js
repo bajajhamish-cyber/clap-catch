@@ -353,8 +353,8 @@ function loop() {
     $("log").innerHTML = "";
     requestAnimationFrame(loop); return;
   }
-  const pos = layout(); lastPos = pos;
   const t = now();
+  const pos = mapPos(layout(), t); lastPos = pos;
   // my aim (the server checks it; this just tells it where I'm pointing)
   if (iHaveBall()) {
     const opts = allowedTargets(me.id);
@@ -372,7 +372,7 @@ function loop() {
     }
   });
   const vb = $("voteBotsBtn"), bv = botVotes();
-  const showVote = !IS_RISK && Object.keys(players).length < 6 && players[me.id] && humanCount() >= 2;   // can't vote bots in alone
+  const showVote = !IS_RISK && !(S && S.maps) && Object.keys(players).length < 6 && players[me.id] && humanCount() >= 2;   // can't vote bots in alone
   vb.style.display = showVote ? "" : "none";
   if (showVote) { const mineV = !!players[me.id].botVote; const txt = `🤖 ${mineV ? "Voted" : "Vote"}: add bots (${bv.votes}/${bv.need})`; if (vb.textContent !== txt) vb.textContent = txt; vb.classList.toggle("secondary", mineV); }
   $("removeBotsBtn").style.display = isHost() && Object.values(players).some(p => p.bot) && !IS_PUBLIC && !(S && (S.storyLevel || S.grind)) ? "" : "none";
@@ -385,6 +385,7 @@ function loop() {
   if (S && S.storyLevel) { storyWindows(); $("startBtn").style.display = "none"; }
   renderHud();
   renderRulePanel();
+  renderVote();
   requestAnimationFrame(loop);
 }
 function escHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }

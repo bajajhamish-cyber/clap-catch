@@ -279,7 +279,9 @@ const GOLDEN_JACKPOT = 1 / 10000;
 const JACKPOT_PRIZES = ["fireball", "absoluteCounter", "nuke"];
 // Bonus Star: one pops up for everyone at the same moment, once every 10 minutes, for 60 seconds.
 // The exact moment inside each 10 minutes is different every time (but the same for everybody).
-const STAR = { EVERY: 10 * 60 * 1000, SHOW: 60 * 1000, ODDS: [[5, 80], [10, 15], [25, 5]] };
+// what a Bonus Star gives: points, or "x2:<minutes>" = double points from games for that long (they add up)
+const STAR = { EVERY: 10 * 60 * 1000, SHOW: 60 * 1000, ODDS: [[5, 50], [10, 21], ["x2:5", 15], ["x2:10", 8], [25, 5], ["x2:60", 1]] };
+const starBoost = r => typeof r === "string" && /^x2:\d+$/.test(r) ? +r.slice(3) : 0;       // minutes of 2x points (0 = it's points)
 function starAt(w) { const h = Math.imul((w ^ 0x5bd1e995) >>> 0, 2654435761) >>> 0; return w * STAR.EVERY + (h % 540) * 1000; }
 function starReward(r) { let x = r * 100; for (const [n, pct] of STAR.ODDS) { if ((x -= pct) < 0) return n; } return STAR.ODDS[0][0]; }
 // Lucky event: every legendary/mythical item +1.5%, taken from the most common item
@@ -388,7 +390,7 @@ function rogueLevel(L) {
 const ECON = {
   START_POINTS: 0, PACK_COST: 50, SKIN_PACK_COST: 100, TRADE_COST: 5,
   WIN_POINTS: 25, ELIM_POINTS: 5, RISK_MIN_STAKE: 5, BAN_MS: 30 * 60 * 1000,
-  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 3, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 7, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
+  TEAM_STREAK: 3, TEAM_COOLDOWN: 3, BOUNTY_POINTS: 25, NEUTRALISE_COST: 5, WRATH_COST: 5, DEAL_COST: 500, BOARD_SLOTS: 100, POOL_MIN: 10, POOL_BACK: 0.5, POOL_BONUS: 1000, PLAT_INSURE: 1500, DIA_INSURE: 3000, TUTORIAL_VERSION: 4, PLACE_POINTS: [20, 15, 10, 5], STORY_POINTS: 20, BOARD_SLOT_COST: 100, WHATS_NEW: 8, ADMIN_USERNAME: "bajajhamish", HELPER_USERNAME: "kythor", MAX_PLAYERS: 6,
 };
 
 // ---- Level up system. Everyone starts at level 1. Each level has 3 quests; finish all 3, press Level Up.
@@ -622,6 +624,8 @@ function arenaShapeClean(q) {
   if (r.length) sh.r = r;
   ["lp", "iv", "bb", "bp"].forEach(k => { if (q[k]) sh[k] = 1; });
   if (q.ol) sh.ol = /^#[0-9a-f]{6}$/i.test(q.ol) ? q.ol.toLowerCase() : "#ffffff";       // an outline (off unless the maker turns it on)
+  // which phase it belongs to (0, 1, 2). Shapes from before this (no "pi") show in every phase, like they always did.
+  if (q.pi != null && Number.isInteger(+q.pi) && +q.pi >= 0 && +q.pi < A.PHASES) sh.pi = +q.pi;
   return sh;
 }
 function arenaShapesClean(x, end) {
@@ -640,9 +644,11 @@ function arenaShapesClean(x, end) {
   return { sh, shx };
 }
 // a shape at a moment (seconds into the level): where it is, its angle, and its look after the timeline changes
-function arenaShapeAt(A, i, sec) {
+// ph: the phase to show it for (the editor passes the phase being edited; otherwise it's the phase at that second)
+function arenaShapeAt(A, i, sec, ph) {
   const q = A.sh[i]; if (!q) return null;
   const o = { k: q.k, x: q.x, y: q.y, z: q.z, c: q.c, o: q.o, v: q.iv ? 0 : 1, ang: q.a || 0, bb: q.bb ? 1 : 0, bp: q.bp ? 1 : 0, ol: q.ol || null };
+  if (q.pi != null && q.pi !== (ph != null ? ph : arenaPhaseAt(A, sec))) { o.v = 0; o.off = 1; return o; }   // another phase's shape: not there at all
   (A.shx || []).forEach(e => { if (e[1] === i && e[0] <= sec) o[e[2]] = e[3]; });
   if (q.m) {                                       // moves: each leg takes its own time. Repeating: there and back.
     const pts = [[q.x, q.y], ...q.m.map(w => [w[0], w[1]])], legs = q.m.map(w => w[2]), tot = legs.reduce((a, b) => a + b, 0);
@@ -795,24 +801,49 @@ function levelFromCode(code) {        // null if it isn't a real level code
   } catch (e) { return null; }
 }
 // ---- Daily minigame: one each day (changes at midnight Canberra time), in this order. Admins can pick the next one.
+// ---------------------------------------------------------------- competitive maps (the "new" competitive mode)
+// Before every round, the real players vote for 1 of 3 random maps (20s), then on the conditions (20s).
+const MAPS = {
+  regular:   { name: "Regular Grounds", icon: "🟩", desc: "The normal game." },
+  space:     { name: "Space",           icon: "🌌", desc: "Stars all around. The ball flies 35% slower." },
+  open:      { name: "Open World",      icon: "⛰️", desc: "A mountain in the middle. A pass across it might bounce off to someone else." },
+  water:     { name: "Water",           icon: "🌊", desc: "Everyone bobs on the water. Now and then a wave shuffles where people are, even mid-throw." },
+  lightning: { name: "Chaos Lightning", icon: "⚡", desc: "Rain on concrete. Lightning strikes random players: stunned for 2.5s (can't throw or use abilities)." },
+  lava:      { name: "Lava",            icon: "🌋", desc: "Everyone's on a rock drifting over the lava. A and D still aim round the circle in order." },
+  wheel:     { name: "Wheel",           icon: "🎡", desc: "A wheel of everyone spins. Whoever it lands on wins; everyone else loses (no points)." },
+  spin:      { name: "Spinnnnnnnn",     icon: "🌀", desc: "The whole circle spins round and round." },
+};
+const MAP = {
+  IDS: Object.keys(MAPS), CHOICES: 3, VOTE_MAP_MS: 20000, VOTE_COND_MS: 20000, PICK_MS: 10000,
+  NOAB_NEED: 0.8, BOTS_NEED: 0.51,             // "No abilities" needs 80% of the real players, "Bots" 51%
+  SPACE_SLOW: 1 / 0.65, REBOUND: 0.45, REBOUND_SLOW: 1.3, CROSS: 0.34,
+  WAVE_MS: [16000, 28000], BOLT_MS: [8000, 15000], STUN_MS: 2500, WHEEL_MS: 6000,
+  COMP_MULT: 2,                                 // matchmade competitive games (new and original): 2x points
+};
+
 const MINI = {
   // (new ones go on the END, so the days already planned don't move)
-  ORDER: ["color", "ultra", "duel", "tag", "clicker", "react", "memory", "king"],
-  NAMES: { color: "Color Mode", ultra: "Ultra Boss", duel: "Dodgeball", tag: "Buildups", clicker: "Idle Clicker", react: "Reaction Clap", memory: "Memory Lanes", king: "King of the Dot" },
-  ICONS: { color: "🎨", ultra: "🐉", duel: "🔴", tag: "🧟", clicker: "🟦", react: "⚡", memory: "🧠", king: "👑" },
+  ORDER: ["color", "ultra", "duel", "tag", "clicker", "react", "memory", "king", "lava", "rlgl", "lights"],
+  NAMES: { color: "Color Mode", ultra: "Ultra Boss", duel: "Dodgeball", tag: "Buildups", clicker: "Idle Clicker", react: "Reaction Clap", memory: "Memory Lanes", king: "King of the Dot", lava: "Floor is Lava", rlgl: "Red Light Green Light", lights: "Lights Out" },
+  ICONS: { color: "🎨", ultra: "🐉", duel: "🔴", tag: "🧟", clicker: "🟦", react: "⚡", memory: "🧠", king: "👑", lava: "🌋", rlgl: "🚦", lights: "🔦" },
   DESC: {
     color: "A colour is called out. Get onto that colour before the timer runs out, or you're out. It gets faster every round. Everyone still in at the end gets 30 points.",
-    ultra: "Everyone in the game against one giant boss. Doors open at 11:15 am (Canberra time), the boss attacks from 11:20 to 11:30 am. Get hit once and you're out. Everyone still standing at 11:30 gets 120 points.",
+    ultra: "Everyone in the game against one giant boss. Doors open at 11:15 am (Canberra time), the boss attacks from 11:20 to 11:30 am. You have 3 lives: a hit takes one (and you're safe for a moment after). Everyone still standing at 11:30 gets 120 points.",
     duel: "1 on 1, one ball. Throw it down your lane, dodge theirs. The lanes shrink and the ball gets faster. Winner gets 50 points.",
     tag: "One random player is IT. Get touched and you're IT too. Last one standing wins 100 points. Stay to the end: +10 (+20 for whoever started as IT). Leave mid-game: -5 (-10 for the first IT).",
     clicker: "Click to make squares and buy upgrades that make more. New upgrades unlock as you go. Whoever has the most squares at midnight wins 800 points. Squares don't carry over to next time.",
-    react: "Wait for CLAP! then clap (Space) as fast as you can. Clap too early, or on a fake word like CLAM!, and you lose a point. 8 rounds: fastest gets 3, then 2, then 1. Most points wins 60. Stay to the end: +5.",
+    react: "People only (no bots): it needs 2 players to start. Wait for CLAP! then clap (Space) as fast as you can. Clap too early, or on a fake word like CLAM!, and you lose a point. 8 rounds: fastest gets 3, then 2, then 1. Most points wins 60. Stay to the end: +5.",
     memory: "Dots light up one at a time. Click them (or press 1-9) in the same order. One more every round. Get one wrong and you're out. Last one standing wins 80. +2 for every round you get right.",
-    king: "One gold dot. Stand on it ALONE to score a point a second (two people on it: nobody scores). Shift = dash, which shoves people out of the way. It moves every 15 seconds. Most points after 100 seconds wins 80 (2nd: 40, 3rd: 20).",
+    lava: "Squares of the floor glow orange, then turn to lava. Don't be standing on one when it does! It speeds up as it goes. Shift = dash. Everyone still standing after 75 seconds (or the last one left) wins 70. Stay to the end: +5.",
+    rlgl: "Race to the finish line on the right, but only move on GREEN. When it turns RED, stop: anyone still moving is out. First 3 over the line win 80, 40 and 20. Stay to the end: +5.",
+    lights: "Hide and seek in the dark. The HUNTERS have bright torches; everyone else HIDES and can only see a little around them. Hiders get a head start. Still free after 60 seconds: +70. Hunters: +15 for everyone they find. Shift = dash. Stay to the end: +5.",
+    king: "One gold dot: a point a second, split between everyone on it. Cubes are solid, so nobody can walk through you. Shift = dash, which shoves people out of the way. It moves every 15 seconds. Most points after 100 seconds wins 80 (2nd: 40, 3rd: 20).",
   },
-  SLOTS: { color: 8, tag: 8, duel: 2, react: 8, memory: 8, king: 8 },
-  REACT_ROUNDS: 8, REACT_WIN: 60, REACT_STAY: 5, MEM_WIN: 80, MEM_ROUND: 2, MEM_ROUNDS: 12, KING_PTS: [80, 40, 20], KING_STAY: 5, KING_SECS: 100, KING_DASH_CD: 5000,
-  COLOR_PTS: 30, ULTRA_PTS: 120, DUEL_PTS: 50, TAG_WIN: 100, TAG_STAY: 10, TAG_IT_STAY: 20, TAG_LEAVE: 5, TAG_IT_LEAVE: 10, CLICK_WIN: 800,
+  SLOTS: { color: 8, tag: 8, duel: 2, react: 8, memory: 8, king: 8, lava: 8, rlgl: 8, lights: 8 },
+  LAVA_WIN: 70, LAVA_STAY: 5, LAVA_SECS: 75, LAVA_DASH_CD: 6000, RL_PTS: [80, 40, 20], RL_STAY: 5, RL_SECS: 60, RL_SPEED: 150, RL_GRACE: 350,
+  LO_HIDE: 8, LO_SECS: 60, LO_TORCH: 170, LO_GLOW: 95, LO_HUNT_SPEED: 300, LO_HIDE_SPEED: 270, LO_DASH_CD: 8000, LO_WIN: 70, LO_CATCH: 15, LO_STAY: 5,
+  REACT_ROUNDS: 8, REACT_MIN: 2, REACT_WIN: 60, REACT_STAY: 5, MEM_WIN: 80, MEM_ROUND: 2, MEM_ROUNDS: 12, KING_PTS: [80, 40, 20], KING_STAY: 5, KING_SECS: 100, KING_DASH_CD: 5000,
+  COLOR_PTS: 30, ULTRA_PTS: 120, ULTRA_LIVES: 3, ULTRA_SAFE: 1500, ULTRA_RUN_LOBBY: 5 * 60000, ULTRA_RUN_LEN: 10 * 60000, DUEL_PTS: 50, TAG_WIN: 100, TAG_STAY: 10, TAG_IT_STAY: 20, TAG_LEAVE: 5, TAG_IT_LEAVE: 10, CLICK_WIN: 800,
   ULTRA_JOIN: [11, 15], ULTRA_START: [11, 20], ULTRA_END: [11, 30],
   DASH_MS: 180, DASH_X: 3.5, DASH_CD: 10000,     // Ultra Boss dash (Shift): 3.5x speed for 0.18s, then 10 seconds to recharge
   // In this order. The first two are open from the start; each one after that unlocks once you own the one before it.

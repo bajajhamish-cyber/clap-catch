@@ -21,7 +21,7 @@ function arenaEnemy(c, e, i, x, y, sel) {
 }
 // a shape (triangle, square or circle) at grid position o.x, o.y. o comes from arenaShapeAt. ghost: draw an invisible one faintly (editor)
 function arenaShape(c, o, sel, ghost) {
-  if (!o || (!o.v && !ghost)) return;
+  if (!o || o.off || (!o.v && !ghost)) return;        // (off: it belongs to another phase)
   const [x, y] = arenaPx(o.x, o.y), r = o.z * 10;
   c.save(); c.translate(x, y); c.rotate((o.ang || 0) * Math.PI / 180);
   c.globalAlpha = o.v ? Math.max(0, Math.min(1, o.o / 100)) : 0.25;
@@ -51,7 +51,7 @@ function arenaBoard(c, A, opts) {
   });
   const L = opts.level;
   // shapes sit under everything else
-  if (L && L.sh) L.sh.forEach((q, i) => arenaShape(c, opts.shapes === "edit" ? arenaShapeAt(L, i, 0) : arenaShapeAt(L, i, opts.sec || 0), opts.shSel === i, opts.shapes === "edit"));
+  if (L && L.sh) L.sh.forEach((q, i) => arenaShape(c, opts.shapes === "edit" ? arenaShapeAt(L, i, 0, opts.ph || 0) : arenaShapeAt(L, i, opts.sec || 0), opts.shSel === i, opts.shapes === "edit"));
   if (!(L && L.mv === "h")) A.a.forEach((to, i) => { if (to >= 0 && A.p[to]) arenaArrow(c, A.p[i], A.p[to], "rgba(130,200,255,.55)"); });     // hop levels have no arrows
   const brk = opts.brk || {}, crk = opts.crk || {}, tn = opts.tn || 0;
   A.p.forEach((d, i) => {

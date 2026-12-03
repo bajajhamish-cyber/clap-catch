@@ -9,7 +9,7 @@ function renderRulePanel() {
   if (!show || $("rulePanel").dataset.seq == ball.seq) return;
   $("rulePanel").dataset.seq = ball.seq;
   const abilityFull = activeAbilities().length >= 3;
-  $("rulePanelTitle").innerHTML = MODE === "competitive" ? `🏆 You won!${ball.award ? " +25 points." : ""} Add <u>or</u> remove one passive rule` : "🏆 You won! Add <u>or</u> remove one rule";
+  $("rulePanelTitle").innerHTML = MODE === "competitive" ? `🏆 You won!${ball.award ? ` +${ball.pts || 25} points.` : ""} Add <u>or</u> remove one passive rule${S && S.maps ? ` <span class="muted small">(${MAP.PICK_MS / 1000} seconds, then it's skipped)</span>` : ""}` : "🏆 You won! Add <u>or</u> remove one rule";
   const add = $("addList"), rem = $("remList");
   add.innerHTML = ""; rem.innerHTML = "";
   Object.entries(RULES).forEach(([id, r]) => {
@@ -67,6 +67,7 @@ function draw(pos0, t) {
   if (fxOn("quake") && fx.quake.by !== me.id) ctx.translate((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
   if (golden) { const g = ctx.createRadialGradient(480, 330, 60, 480, 330, 520); g.addColorStop(0, "#4a3a08"); g.addColorStop(1, "#1f1803"); ctx.fillStyle = g; ctx.fillRect(-20, -20, 1000, 680); }
   else if (U3 && accOf(players[me.id]).wallpaper === "bluewall") { const g = ctx.createLinearGradient(0, 0, 0, 640); g.addColorStop(0, "#1e4f9a"); g.addColorStop(1, "#0b2552"); ctx.fillStyle = g; ctx.fillRect(-20, -20, 1000, 680); }
+  drawMapBg(ctx, pos, t);              // the new competitive's maps (nothing on other games)
   ctx.strokeStyle = golden ? "#8a6d12" : "#262a35"; ctx.lineWidth = 2; ctx.setLineDash([6, 10]);
   ctx.beginPath(); ctx.ellipse(480, 330, 350, 225, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
 
@@ -246,6 +247,8 @@ function draw(pos0, t) {
         if (w < 1) { ctx.strokeStyle = `rgba(255,255,200,${1 - w})`; ctx.lineWidth = 3; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(pos[ball.from].x, pos[ball.from].y, 30 + w * 80 + i * 18, 0, Math.PI * 2); ctx.stroke(); } }
       }
       bx = a.x + (b.x - a.x) * p; by = a.y + (b.y - a.y) * p;
+      const rb = !ball.mid && mapBallPath(a, b, p);            // Open World: off the mountain to someone else
+      if (rb) { bx = rb.x; by = rb.y; if (p < 0.6) { ctx.font = "bold 14px Nunito, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#ffe082"; ctx.fillText(`⛰️ bounces to ${ball.to === me.id ? "YOU" : nm(ball.to)}!`, MAP_CX, MAP_CY - 130); } }
       scale = 1 + Math.sin(p * Math.PI) * 0.6;
       const ghostTo = ball.ghost === 2 ? 0.97 : 0.9;
       fire = !ball.nullified && !!ball.fireball;
@@ -282,6 +285,7 @@ function draw(pos0, t) {
     }
   }
 
+  drawMapFg(ctx, pos, t);
   // Blackout: everything dark except glowing players and the ball
   if (blackout) {
     const dk = draw.dark || (draw.dark = document.createElement("canvas")); dk.width = 960; dk.height = 640;
@@ -352,9 +356,12 @@ function draw(pos0, t) {
     if (S && S.friendsOnly) msg = `👥 Only friends here. Waiting for someone else… bots join in ${Math.max(0, Math.ceil((BOT_WAIT_MS - (now() - (ball.createdAt || now()))) / 1000))}s`;
     else if (ball.startAt) msg = `Match found! ${humans} players. Starting in ${Math.max(0, Math.ceil((ball.startAt - now()) / 1000))}s`;
     else msg = `🔎 Looking for players… bots join in ${Math.max(0, Math.ceil((BOT_WAIT_MS - (now() - (ball.createdAt || now()))) / 1000))}s`;
+  } else if (ball && (ball.state === "vote" || ball.state === "spin")) {
+    msg = "";
   } else if (!ball || ball.state === "over") {
-    if (ball && ball.state === "over" && !ball.ruleChosen && players[ball.winner]) msg = ball.winner === me.id ? "Pick a rule!" : `🏆 ${nm(ball.winner)} won and is picking a rule…`;
-    else if (ball && ball.state === "over") msg = `${ball.winner ? "🏆 " + nm(ball.winner) + " won! " : ""}${IS_PUBLIC ? "Next round starting…" : 'Press "Start new round"'}`;
+    const pickLeft = S && S.maps && ball && ball.state === "over" && ball.endedAt ? ` (${Math.max(0, Math.ceil((ball.endedAt + MAP.PICK_MS - now()) / 1000))}s)` : "";
+    if (ball && ball.state === "over" && !ball.ruleChosen && players[ball.winner]) msg = ball.winner === me.id ? "Pick a rule!" + pickLeft : `🏆 ${nm(ball.winner)} won and is picking a passive…${pickLeft}`;
+    else if (ball && ball.state === "over") msg = `${ball.winner ? "🏆 " + nm(ball.winner) + " won! " : ""}${IS_PUBLIC ? (S && S.maps ? "Voting for the next map…" : "Next round starting…") : 'Press "Start new round"'}`;
     else msg = `Waiting for players… (${Object.keys(players).length} in room). Press "Start new round"`;
   } else if (ball.state === "wheel") msg = "";
   else if (ball.state === "rush") msg = `🐂 ${nm(ball.by)} is charging at ${nm(ball.victim)}!`;
@@ -369,6 +376,7 @@ function draw(pos0, t) {
   else if (ballComingToMe()) msg = ball.fireball && !ball.nullified ? "🔥 FIREBALL! Don't catch it!" : `IT'S COMING TO YOU! B${hasRule("doubleClap") ? " B" : ""} then SPACE`;
   else if (ball.state === "held" && !ball.nullified && (doubles[ball.holder] || {})[me.id]) msg = `G G G to sacrifice and take ${nm(ball.holder)} out with you`;
   else msg = "Watch the thrower… B = clap, SPACE = catch";
+  if (S && S.maps && S.map && msg) { ctx.lineWidth = 6; ctx.strokeStyle = "rgba(20,16,40,.75)"; ctx.lineJoin = "round"; ctx.strokeText(msg, 480, 330); ctx.fillStyle = "#fff"; }    // readable on the bright maps
   ctx.fillText(msg, 480, 330);
   if (SD && roundRunning() && ball.state !== "wheel") {
     const left = Math.max(0, (SD.endsAt - t) / 1000);
@@ -378,6 +386,7 @@ function draw(pos0, t) {
     ctx.fillText("Unless someone gets out, whoever holds the ball the longest is OUT", 480, 288);
   }
   if (ball && ball.state === "wheel") drawWheel();      // Devil's Deal: covers everything while it spins
+  if (ball && ball.state === "spin") drawMapWheel(ctx);   // the Wheel map
   ctx.restore();
 }
 // sudden death: time held so far (counts up live for whoever has the ball now)

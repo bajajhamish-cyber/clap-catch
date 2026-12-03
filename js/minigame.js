@@ -2,6 +2,7 @@
 //  minigame.js: the daily minigame (Play tab card + its own game screen).
 //  The server runs everything; this file shows it and sends key presses.
 // ======================================================================
+let MG_WATCH = null;                // watching a friend's minigame: { friend, mode } (the next one, you play together)
 let MG_INFO = null, MG = null, MG_SOCK = null, MG_ME = null, MG_KEY = null, mgJoined = false, mgOffsets = [], mgDir = { x: 0, y: 0 };
 const MG_DRAW = {};                 // smoothed positions: id -> { x, y }
 const mgKeys = { up: 0, down: 0, left: 0, right: 0 };
@@ -37,42 +38,59 @@ function renderMiniCard() {
     else { btn = `<button type="button" disabled>Over for today</button>`; }
   } else if (id === "clicker") btn = `<button type="button" id="miniPlay">Play Idle Clicker</button>`;
   else btn = `<button type="button" id="miniPlay">Find a match</button>`;
+  // bajajhamish's extras: a 2nd minigame for today, and an Ultra Boss run (any time)
+  let more = "";
+  if (m.extra) {
+    const x = m.extra;
+    more += `<div class="miniHead miniMore"><span class="miniIcon">${MINI.ICONS[x]}</span><div style="flex:1"><div class="muted small">Also on today${m.extraBy ? ` (added by ${esc(m.extraBy)})` : ""}</div><h3>${MINI.NAMES[x]}</h3><div class="small">${MINI.DESC[x]}</div></div>
+      <div class="miniGo"><button type="button" id="miniPlay2">${x === "clicker" ? "Play Idle Clicker" : "Find a match"}</button></div></div>`;
+  }
+  if (m.ultraRun) {
+    const u = m.ultraRun, open = t < u.startAt, on = t < u.endAt;
+    more += `<div class="miniHead miniMore"><span class="miniIcon">🐉</span><div style="flex:1"><div class="muted small">Ultra Boss run${u.by ? ` (started by ${esc(u.by)})` : ""}</div><h3>Ultra Boss</h3>
+      <div class="small">${open ? `The boss wakes up in <b>${mgClock(u.startAt - t)}</b>, then fights for 10 minutes. ${MINI.ULTRA_LIVES} lives each. Survivors get ${MINI.ULTRA_PTS} points.` : on ? `It's on now. Ends in ${mgClock(u.endAt - t)}.` : "It's over."}</div></div>
+      <div class="miniGo">${open ? `<button type="button" id="miniPlayU">Join the Ultra Boss</button>` : `<button type="button" disabled>${on ? "Already started" : "Over"}</button>`}</div></div>`;
+  }
   box.innerHTML = `<div class="miniHead"><span class="miniIcon">${MINI.ICONS[id]}</span>
       <div style="flex:1"><div class="muted small">Today's minigame</div><h3>${MINI.NAMES[id]}</h3></div>
       <div class="miniGo">${btn}${note ? `<div class="muted small">${note}</div>` : ""}</div></div>
-    <div class="small">${MINI.DESC[id]}</div>
+    <div class="small">${MINI.DESC[id]}</div>${more}
     <div class="muted small miniNext">Tomorrow: ${MINI.ICONS[m.tomorrow]} ${MINI.NAMES[m.tomorrow]} · changes at midnight, in ${nextIn}${m.lastClicker ? ` · Last Idle Clicker winner: <b>${esc(m.lastClicker.name)}</b>` : ""}</div>`;
   const b = el("miniPlay"); if (b) b.onclick = () => playMini();
+  const b2 = el("miniPlay2"); if (b2) b2.onclick = () => playMini(m.extra);
+  const bu = el("miniPlayU"); if (bu) bu.onclick = () => playMini("ultraRun");
 }
 setInterval(() => {
   if (!PROFILE || !el("miniCard") || el("menuScreen").hidden) return;
   if (MG_INFO && Date.now() >= MG_INFO.nextAt) loadMiniInfo(); else renderMiniCard();
 }, 1000);
 
-async function playMini() {
+async function playMini(which) {
   const m = MG_INFO; if (!m || busy) return;
   busy = true;
   try {
-    let key;
-    if (m.today === "ultra") key = m.ultra.key;
-    else if (m.today === "clicker") key = m.clicker.key;
-    else key = (await api("miniMatch", { mode: m.today })).key;
+    let key; const id = which || m.today;
+    if (id === "ultraRun") key = m.ultraRun.key;
+    else if (id === "ultra") key = m.ultra.key;
+    else if (id === "clicker") key = m.clicker.key;
+    else key = (await api("miniMatch", { mode: id })).key;
     await joinMini(key);
   } catch (e) { toast(e.message, true); showScreen("menuScreen"); if (/today's minigame/.test(e.message)) loadMiniInfo(); }   // it was switched: show the new one
   finally { busy = false; }
 }
 
 // ---------------------------------------------------------------- connection
-function joinMini(key) {
+function joinMini(key, watch) {
   return new Promise(async (resolve, reject) => {
     let settled = false;
     const tok = await token();
+    if (!watch) MG_WATCH = null;
     MG_KEY = key; MG = null; MG_ME = null; mgOffsets = []; Object.keys(MG_DRAW).forEach(k => delete MG_DRAW[k]); mgHist = []; mgSent = {}; mgFix = { x: 0, y: 0 }; mgRtt = []; mgProbed = false; mgDashFrom = -1e9; mgDashReady = 0; mgDashQ = 0;
     mgPaused = false;
-    const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok));
+    const ws = MG_SOCK = new WebSocket(SERVER.replace(/^http/, "ws") + "/ws/" + key + "?token=" + encodeURIComponent(tok) + (watch ? "&watch=1" : ""));
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === "hello") { me.id = m.you; mgApply(m.state); mgJoined = true; mgOpen(); if (!settled) { settled = true; resolve(); } }
+      if (m.t === "hello") { me.id = m.you; if (!m.watching) MG_WATCH = null; mgApply(m.state); mgJoined = true; mgOpen(); if (!settled) { settled = true; resolve(); } }
       else if (m.t === "state") mgApply(m.state);
       else if (m.t === "me") { MG_ME = m.me; if (MG_ME) MG_ME.got = Date.now(); mgClickerUI(); }
       else if (m.t === "ping") mgSend({ t: "pong", s: m.s });
@@ -104,7 +122,7 @@ function mgApply(st) {
   }
   mgCheckMe(st);
   // never pressed a key yet? send your (still) direction once, so we can time the round trip (one tiny message a game)
-  if (!mgRtt.length && !mgProbed && p && ["color", "tag", "ultra", "king"].includes(st.mini) && mgCanMove(st, p)) { mgProbed = true; mgSetDir(mgDir.x, mgDir.y); }
+  if (!mgRtt.length && !mgProbed && p && ["color", "tag", "ultra", "king", "lava", "rlgl", "lights"].includes(st.mini) && mgCanMove(st, p)) { mgProbed = true; mgSetDir(mgDir.x, mgDir.y); }
   mgOffsets.push(st.now - Date.now()); if (mgOffsets.length > 25) mgOffsets.shift();
   mgOverlay();
 }
@@ -119,7 +137,10 @@ function mgOpen() {
     : id === "clicker" ? "Click the big square (or press <kbd>Space</kbd>). At most 20 clicks a second count."
     : id === "react" ? "Clap with <kbd>Space</kbd> (or <kbd>C</kbd>) the moment you see <b>CLAP!</b> Not on fake words, not too early."
     : id === "memory" ? "Watch the dots light up, then click them (or press <kbd>1</kbd>-<kbd>9</kbd>) in the same order."
-    : id === "king" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Shift</kbd> dash (shoves people) · stand on the gold dot alone to score"
+    : id === "lava" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Shift</kbd> dash · get off the orange squares before they turn to lava"
+    : id === "rlgl" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> on GREEN only · let go of everything on RED · first over the line on the right wins"
+    : id === "lights" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Shift</kbd> dash · hiders: stay out of the torchlight · hunters: touch a hider to find them"
+    : id === "king" ? "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Shift</kbd> dash (shoves people) · stand on the gold dot to score (shared if others are on it)"
     : "Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys";
   if (id === "clicker") mgClickerUI();
   requestAnimationFrame(mgFrame);
@@ -167,8 +188,8 @@ function mgSetDir(x, y, dash) {
 // Ultra Boss dash (Shift): a quick burst the way you're going, then 10 seconds to recharge. Your cube dashes straight
 // away; the server does the same from when the key reaches it (and says how long until it's ready again: dr).
 let mgDashFrom = -1e9, mgDashReady = 0, mgDashQ = 0, mgClapAt = 0;
-const mgDashOn = st => !!st && (st.mini === "ultra" || st.mini === "king");          // the games with a dash (Shift)
-const mgDashCd = st => st && st.mini === "king" ? MINI.KING_DASH_CD : MINI.DASH_CD;
+const mgDashOn = st => !!st && (st.mini === "ultra" || st.mini === "king" || st.mini === "lava" || st.mini === "lights");          // the games with a dash (Shift)
+const mgDashCd = st => st && st.mini === "king" ? MINI.KING_DASH_CD : st && st.mini === "lava" ? MINI.LAVA_DASH_CD : st && st.mini === "lights" ? MINI.LO_DASH_CD : MINI.DASH_CD;
 function mgDash() {
   const p = MG && MG.players && MG.players[me.id], now = performance.now();
   if (!p || !mgCanMove(MG, p) || (!mgDir.x && !mgDir.y) || now < mgDashReady) return;
@@ -185,11 +206,14 @@ function mgOverlay() {
   const box = el("miniOverlay"), st = MG; if (!st) return;
   let html = "";
   const n = st.players ? Object.keys(st.players).length : 0;
-  if (st.state === "lobby" && st.mini !== "ultra" && st.mini !== "clicker") {
+  box.classList.toggle("mgWatch", !!(MG_WATCH && st.state !== "over"));
+  if (MG_WATCH && st.state !== "over") {               // watching a friend's game: a small note at the top, not over the game
+    html = `<div class="small" style="margin:0">👀 Watching <b>${esc(MG_WATCH.friend)}</b>'s game. ${MG_WATCH.mode ? "When it ends you'll both go into the next one." : "Watching only: it had already started."}</div>`;
+  } else if (st.state === "lobby" && st.mini !== "ultra" && st.mini !== "clicker") {
     const left = st.countdownAt ? Math.max(0, Math.ceil((st.countdownAt - mgNow()) / 1000)) : null;
     const slots = MINI.SLOTS[st.mini];
     html = `<h2>${MINI.ICONS[st.mini]} ${MINI.NAMES[st.mini]}</h2><p>${n} of ${slots} players here.</p>
-      <p class="muted small">${left == null ? "Waiting…" : st.mini === "duel" && n < 2 ? `If nobody else comes, a bot plays you in ${left}s` : `Starting in ${left}s. Bots fill any empty spots.`}</p>`;
+      <p class="muted small">${left == null ? (st.mini === "react" && n < MINI.REACT_MIN ? "Reaction Clap is people only: it starts when a 2nd player joins. Invite a friend!" : "Waiting…") : st.mini === "react" ? `Starting in ${left}s. People only, no bots.` : st.mini === "duel" && n < 2 ? `If nobody else comes, a bot plays you in ${left}s` : `Starting in ${left}s. Bots fill any empty spots.`}</p>`;
   } else if (st.state === "over" && st.results && st.mini !== "clicker") {
     const r = st.results, mine = st.players && st.players[me.id];
     let head = "", body = "";
@@ -199,9 +223,13 @@ function mgOverlay() {
     if (st.mini === "ultra") { const alive = mine && mine.a; head = alive ? `You survived the Ultra Boss! +${r.pts} points` : "The Ultra Boss got you"; body = `${r.survivors} of ${r.total} survived.`; }
     if (st.mini === "react") { head = r.winner === me.id ? `Fastest hands! +${MINI.REACT_WIN + MINI.REACT_STAY} points` : r.winnerName ? `${esc(r.winnerName)} wins` : "Nobody scored"; if (r.winner !== me.id) head += ` · +${MINI.REACT_STAY} for staying`; body = r.table.slice(0, 5).map((x, i) => `${i + 1}. ${esc(x.name)} (${x.sc})`).join(" · "); }
     if (st.mini === "memory") { const won = r.winners.some(w => w.id === me.id), ok = (mine && mine.ok) || 0; head = won ? `Best memory! +${MINI.MEM_WIN + MINI.MEM_ROUND * ok} points` : `You got ${ok} round${ok === 1 ? "" : "s"} right: +${MINI.MEM_ROUND * ok} points`; body = `Winner${r.winners.length > 1 ? "s" : ""}: ${r.winners.map(w => esc(w.name)).join(", ")} · the longest was ${r.len} dots`; }
+    if (st.mini === "lava") { const won = r.winners.some(w => w.id === me.id); head = won ? `You didn't touch the lava! +${MINI.LAVA_WIN + MINI.LAVA_STAY} points` : `The lava got you · +${MINI.LAVA_STAY} for staying`; body = `Still standing: ${r.winners.map(w => esc(w.name)).join(", ") || "nobody"}`; }
+    if (st.mini === "rlgl") { const k = r.order.findIndex(x => x.id === me.id), pts = k >= 0 && k < 3 ? MINI.RL_PTS[k] : 0; head = k >= 0 ? `You crossed the line ${["1st", "2nd", "3rd"][k] || (k + 1) + "th"}! +${pts + MINI.RL_STAY} points` : `You didn't make it · +${MINI.RL_STAY} for staying`; body = r.order.length ? r.order.slice(0, 5).map((x, i) => `${i + 1}. ${esc(x.name)}`).join(" · ") : "Nobody made it over the line."; }
+    if (st.mini === "lights") { const free = r.free.some(x => x.id === me.id), h = r.hunters.find(x => x.id === me.id); head = h ? `You found ${h.catches}! +${h.catches * MINI.LO_CATCH + MINI.LO_STAY} points` : free ? `Never found! +${MINI.LO_WIN + MINI.LO_STAY} points` : `You were found · +${MINI.LO_STAY} for staying`; body = r.free.length ? `Never found: ${r.free.map(x => esc(x.name)).join(", ")}` : "The hunters found everyone!"; }
     if (st.mini === "king") { const i = r.table.findIndex(x => x.id === me.id), pts = i >= 0 && i < 3 && r.table[i].pts > 0 ? MINI.KING_PTS[i] : 0; head = i === 0 && pts ? `King of the Dot! +${pts + MINI.KING_STAY} points` : `You came ${i + 1}${["st", "nd", "rd"][i] || "th"}: +${pts + MINI.KING_STAY} points`; body = r.table.slice(0, 5).map((x, k) => `${k + 1}. ${esc(x.name)} (${x.pts})`).join(" · "); }
-    const again = st.mini !== "ultra" && MG_INFO && MG_INFO.today === st.mini;
-    html = `<h2>${head}</h2><p>${body}</p><div class="row" style="justify-content:center">${again ? `<button type="button" id="mgAgain">Play again</button>` : ""}<button type="button" class="secondary" id="mgBack">Back to menu</button></div>`;
+    const again = st.mini !== "ultra" && MG_INFO && (MG_INFO.today === st.mini || MG_INFO.extra === st.mini);
+    if (MG_WATCH) { head = "👀 That game's over"; if (MG_WATCH.mode && again) mgWatchNext(st.mini); }
+    html = `<h2>${head}</h2><p>${body}</p>${MG_WATCH && MG_WATCH.mode && again ? `<p class="small">Putting you in the next game with <b>${esc(MG_WATCH.friend)}</b>…</p>` : ""}<div class="row" style="justify-content:center">${again ? `<button type="button" id="mgAgain">${MG_WATCH ? "Play the next one" : "Play again"}</button>` : ""}<button type="button" class="secondary" id="mgBack">Back to menu</button></div>`;
   }
   if (!html) { box.hidden = true; box.dataset.k = ""; return; }
   const k = st.state + ":" + html.length + ":" + (st.state === "lobby" ? Math.floor(mgNow() / 1000) : "");
@@ -209,7 +237,13 @@ function mgOverlay() {
   box.dataset.k = k; el("miniOverlayBox").innerHTML = html; box.hidden = false;
   const a = el("mgAgain"), bk = el("mgBack");
   if (bk) bk.onclick = () => location.reload();
-  if (a) a.onclick = () => { try { sessionStorage.setItem("cc_mini_again", "1"); } catch (e) {} location.reload(); };
+  if (a) a.onclick = () => { try { sessionStorage.setItem("cc_mini_again", st.mini); } catch (e) {} location.reload(); };
+}
+// watching a friend: when their game ends, you're put into the next one (they're asked to "Play again" with you)
+let mgWatchTimer = null;
+function mgWatchNext(mode) {
+  if (mgWatchTimer) return;
+  mgWatchTimer = setTimeout(() => { mgWatchTimer = null; try { sessionStorage.setItem("cc_mini_again", mode); } catch (e) {} location.reload(); }, 900);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -222,7 +256,7 @@ function mgFrame(ts) {
   if (MG.state === "lobby") mgOverlay();
   const c = el("mc").getContext("2d");
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 960, 640);
-  ({ color: drawColor, tag: drawTag, ultra: drawUltra, duel: drawDuel, react: drawReact, memory: drawMemory, king: drawKing })[MG.mini](c, dt);
+  ({ color: drawColor, tag: drawTag, ultra: drawUltra, duel: drawDuel, react: drawReact, memory: drawMemory, king: drawKing, lava: drawLava, rlgl: drawRlgl, lights: drawLights })[MG.mini](c, dt);
   // messages
   const msgs = (MG.msgs || []).filter(m => mgNow() - m.at < 4000).slice(-3);
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -251,8 +285,27 @@ function mgStep(st, d, dt, speed) {        // the same moves the server makes
     d.x = Math.min(b.x1, Math.max(b.x0, d.x + mgDir.x / l * v));
     d.y = Math.min(b.y1, Math.max(b.y0, d.y + mgDir.y / l * v));
   }
+  if (st.mini === "king") mgSolid(st, d, b);
+  if (st.boxes) st.boxes.forEach(([bx, by, bw, bh]) => {          // Lights Out: crates are solid (the same rule as the server)
+    const nx = Math.min(bx + bw, Math.max(bx, d.x)), ny = Math.min(by + bh, Math.max(by, d.y)), dx = d.x - nx, dy = d.y - ny, r = Math.hypot(dx, dy);
+    if (r > 0 && r < 15) { d.x = nx + dx / r * 15; d.y = ny + dy / r * 15; }
+  });
   const B = st.mini === "ultra" && st.boss;
   if (B) { const dx = d.x - B.x, dy = d.y - B.y, r = Math.hypot(dx, dy), min = B.r + 15; if (r < min) { const k = r ? min / r : 1; d.x = B.x + (r ? dx * k : min); d.y = B.y + (r ? dy * k : 0); } }
+}
+// King of the Dot: cubes are solid, so you stop at anyone in the way (the same rule the server uses, against where you see them)
+function mgSolid(st, d, b) {
+  for (let n = 0; n < 3; n++) {
+    let moved = false;
+    Object.entries(st.players || {}).forEach(([id, p]) => {
+      if (id === me.id || p.l) return;
+      const o = MG_DRAW[id] || p, dx = d.x - o.x, dy = d.y - o.y, r = Math.hypot(dx, dy);
+      if (r >= 30) return;
+      const ux = r ? dx / r : 1, uy = r ? dy / r : 0;
+      d.x = Math.min(b.x1, Math.max(b.x0, o.x + ux * 30)); d.y = Math.min(b.y1, Math.max(b.y0, o.y + uy * 30)); moved = true;
+    });
+    if (!moved) return;
+  }
 }
 function mgHistAt(t) {                     // where we had you at time t (performance.now)
   const h = mgHist; if (!h.length) return null;
@@ -265,7 +318,7 @@ function mgHistAt(t) {                     // where we had you at time t (perfor
 }
 function mgCheckMe(st) {                   // called when a new update arrives
   const p = st.players && st.players[me.id], d = MG_DRAW[me.id];
-  if (!p || !d) return;
+  if (!p || !d || typeof p.x !== "number" || !isFinite(d.x) || !isFinite(d.y)) return;      // only free-movement games (Dodgeball has lanes: no x/y, which used to turn your spot into NaN and hide you)
   let ex, ey;
   const sent = p.q != null ? mgSent[p.q] : null;
   if (sent != null && p.q === mgQ) {
@@ -471,19 +524,23 @@ function drawUltra(c, dt) {
   // players
   Object.entries(st.players).forEach(([id, p]) => {
     if (id === me.id || p.l) return;
-    const d = mgPos(id, p, dt, 290); if (p.ds && p.a) mgDashTrail(c, d.x, d.y, d); mgCube(c, p, d.x, d.y, 24, false, t);
+    const d = mgPos(id, p, dt, 290); if (p.ds && p.a) mgDashTrail(c, d.x, d.y, d); if (p.sf && p.a) c.globalAlpha = 0.55; mgCube(c, p, d.x, d.y, 24, false, t); c.globalAlpha = 1;
   });
   const mine = st.players[me.id];
   if (mine) {
     const d = mgPos(me.id, mine, dt, 290);
     if (mine.a && mgDashing(performance.now())) mgDashTrail(c, d.x, d.y);
-    mgCube(c, mine, d.x, d.y, 26, true, t); if (mine.a) { c.strokeStyle = "rgba(255,204,51,.7)"; c.lineWidth = 2; c.beginPath(); c.arc(d.x, d.y, 26, 0, Math.PI * 2); c.stroke(); }
+    if (mine.sf && mine.a) c.globalAlpha = 0.55;              // safe for a moment after a hit: see-through (steady, no blinking)
+    mgCube(c, mine, d.x, d.y, 26, true, t); c.globalAlpha = 1;
+    if (mine.a) { c.strokeStyle = mine.sf ? "rgba(126,231,135,.8)" : "rgba(255,204,51,.7)"; c.lineWidth = 2; c.beginPath(); c.arc(d.x, d.y, 26, 0, Math.PI * 2); c.stroke(); }
   }
   c.restore();
+  // your lives (hearts), top left under the banner
+  if (mine && st.lives && st.state !== "over") { c.font = "20px system-ui, sans-serif"; c.textAlign = "left"; c.fillStyle = "#fff"; c.fillText("❤️".repeat(Math.max(0, mine.lv || 0)) + "🖤".repeat(Math.max(0, st.lives - (mine.lv || 0))), 14, 90); }
   // dash: ready, or how long until it is (a steady bar, no flashing)
   if (mine && mine.a && (st.state === "play" || st.state === "lobby")) mgDashHud(c);
   // header
-  if (st.state === "lobby") mgBanner(c, `The Ultra Boss wakes up in ${mgClock(st.startAt - t)}`, "Find a good spot. Once it starts, one hit and you're out.", "#ffcc33");
+  if (st.state === "lobby") mgBanner(c, `The Ultra Boss wakes up in ${mgClock(st.startAt - t)}`, `Find a good spot. You have ${st.lives || 1} ${st.lives > 1 ? "lives" : "life"}: each hit takes one.`, "#ffcc33");
   else if (st.state === "play") mgBanner(c, `Survive! ${mgClock(st.endAt - t)} left`, `${st.alive} still standing${mine && !mine.a ? " · you're out, watching" : ""}`, mine && mine.a ? "#fff" : "#a3a7b5");
 }
 
@@ -507,7 +564,7 @@ function drawDuel(c, dt) {
   if (b && b.state === "flying") { const y = st.laneY[Math.min(b.lane, st.laneY.length - 1)]; c.fillStyle = "rgba(255,60,60,.13)"; c.fillRect(0, y - 30, 960, 60); }
   ids.forEach(id => {
     const p = st.players[id], x = st.x[p.side], y = st.laneY[Math.min(p.row, st.laneY.length - 1)];
-    const d = MG_DRAW[id] || (MG_DRAW[id] = { x, y }); d.x = x; d.y += (y - d.y) * Math.min(1, dt * 22);
+    const d = MG_DRAW[id] || (MG_DRAW[id] = { x, y }); d.x = x; if (!isFinite(d.y)) d.y = y; d.y += (y - d.y) * Math.min(1, dt * 22);
     mgCube(c, Object.assign({}, p, { a: !(st.state === "over" && st.winner && st.winner !== id) ? 1 : 0 }), d.x, d.y, 46, id === me.id, t);
   });
   if (b) {
@@ -616,6 +673,14 @@ async function refreshMiniAdmin(d) {
   el("adminMiniNowBtn").hidden = el("adminMiniNowNote").hidden = !PROFILE.isOwner;    // ...or change today's straight away
   el("adminMiniOff").textContent = d.off ? "Turn the daily minigame back on" : "Turn the daily minigame off";
   el("adminMiniOff").className = d.off ? "" : "secondary";
+  el("adminMiniOwner").hidden = !PROFILE.isOwner;          // bajajhamish: a 2nd minigame for today, and the Ultra Boss any time
+  const xs = el("adminExtraPick");
+  if (!xs.options.length) xs.innerHTML = MINI.ORDER.filter(id => id !== "ultra").map(id => `<option value="${id}">${MINI.ICONS[id]} ${MINI.NAMES[id]}</option>`).join("");
+  el("adminExtraNow").innerHTML = d.extra ? `<b>${MINI.ICONS[d.extra]} ${MINI.NAMES[d.extra]}</b>` : "none";
+  el("adminExtraOff").hidden = !d.extra; el("adminExtraSet").textContent = d.extra ? "Change it" : "Add it";
+  const u = d.ultraRun, t = Date.now();
+  el("adminUltraNow").innerHTML = u ? (t < u.startAt ? `<b>doors open</b>, the boss wakes up in ${mgClock(u.startAt - t)}` : `<b>on now</b>, ends in ${mgClock(u.endAt - t)}`) : "not running";
+  el("adminUltraRun").hidden = !!u; el("adminUltraStop").hidden = !u;
   el("adminMiniOffNote").textContent = d.off ? `It's OFF${d.offBy ? ` (turned off by ${d.offBy})` : ""}: players see "switched off" and can't start one. Games already running finish normally.` : "";
 }
 el("adminMiniOff").onclick = async () => {
@@ -628,6 +693,22 @@ el("adminMiniNowBtn").onclick = async () => {
   const id = el("adminMiniPick").value;
   if (!confirm(`Switch TODAY's minigame to ${MINI.NAMES[id]} right now?\n\nEvery game of today's minigame stops straight away, and nobody gets points for it.`)) return;
   try { const d = await api("miniNow", { id }); toast(`Today's minigame is now ${MINI.NAMES[d.today]}${d.stopped ? ` (${d.stopped} player${d.stopped === 1 ? "" : "s"} stopped)` : ""}`); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
+};
+el("adminExtraSet").onclick = async () => {
+  const id = el("adminExtraPick").value;
+  try { const d = await api("miniExtra", { id }); toast(`${MINI.NAMES[id]} is on today too${d.stopped ? ` (${d.stopped} player${d.stopped === 1 ? "" : "s"} in the old one stopped)` : ""}`); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
+};
+el("adminExtraOff").onclick = async () => {
+  if (!confirm("Take today's 2nd minigame away? Its games stop straight away (no points for them).")) return;
+  try { const d = await api("miniExtra", { id: null }); toast("2nd minigame taken away"); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
+};
+el("adminUltraRun").onclick = async () => {
+  if (!confirm("Run the Ultra Boss now? Doors open straight away for everyone, the boss wakes up in 5 minutes and fights for 10. Survivors get " + MINI.ULTRA_PTS + " points.")) return;
+  try { const d = await api("ultraRun"); toast("Ultra Boss run started: doors are open!"); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
+};
+el("adminUltraStop").onclick = async () => {
+  if (!confirm("Stop the Ultra Boss run? Everyone in it is sent out with no points.")) return;
+  try { const d = await api("ultraRun", { stop: true }); toast(`Ultra Boss run stopped${d.stopped ? ` (${d.stopped} player${d.stopped === 1 ? "" : "s"})` : ""}`); refreshMiniAdmin(d); loadMiniInfo(); } catch (e) { toast(e.message, true); }
 };
 el("adminMiniCancel").onclick = async () => { try { await api("miniCancel"); toast("Cancelled: back to the normal order"); refreshMiniAdmin(); loadMiniInfo(); } catch (e) { toast(e.message, true); } };
 
@@ -720,9 +801,9 @@ function drawKing(c, dt) {
   if (nz) { c.setLineDash([8, 8]); c.strokeStyle = "rgba(255,213,79,.6)"; c.lineWidth = 3; c.beginPath(); c.arc(nz.x, nz.y, nz.r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
   if (z) {
     const on = Object.values(st.players).filter(p => !p.l && Math.hypot(p.x - z.x, p.y - z.y) <= z.r).length;
-    c.fillStyle = on === 1 ? "rgba(255,213,79,.55)" : on > 1 ? "rgba(255,138,128,.35)" : "rgba(255,213,79,.3)";
+    c.fillStyle = on === 1 ? "rgba(255,213,79,.55)" : on > 1 ? "rgba(255,183,77,.42)" : "rgba(255,213,79,.3)";
     c.beginPath(); c.arc(z.x, z.y, z.r, 0, Math.PI * 2); c.fill(); c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.stroke();
-    c.font = "700 13px system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = "#fff8e1"; c.fillText(on > 1 ? "contested!" : "👑", z.x, z.y + 5);
+    c.font = "700 13px system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = "#fff8e1"; c.fillText(on > 1 ? `shared ÷${on}` : "👑", z.x, z.y + 5);
   }
   Object.entries(st.players).forEach(([id, p]) => { if (id === me.id || p.l) return; const d = mgPos(id, p, dt, 290); if (p.ds) mgDashTrail(c, d.x, d.y, d); mgCube(c, p, d.x, d.y, 30, false, t); c.font = "700 11px system-ui"; c.textAlign = "center"; c.fillStyle = "#fff"; c.fillText(p.pts || 0, d.x, d.y + 28); });
   const mine = st.players[me.id];
@@ -741,4 +822,112 @@ function mgDashHud(c) {
   c.fillStyle = ready ? "#7ee787" : "#ffcc33"; c.fillRect(x, y + 4, w * (ready ? 1 : 1 - left / cd), 6);
   c.font = "bold 12px system-ui, sans-serif"; c.textAlign = "left"; c.fillStyle = "#fff";
   c.fillText(ready ? "⚡ Dash ready · Shift (while moving)" : `⚡ Dash in ${Math.ceil(left / 1000)}s`, x, y);
+}
+
+// ---- Floor is Lava
+function drawLava(c, dt) {
+  const st = MG, t = mgNow(), w = performance.now(), sec = w / 1000, cols = st.cols || 8, rows = st.rows || 5, TW = 960 / cols, TH = 640 / rows;
+  c.fillStyle = "#2a1a2e"; c.fillRect(0, 0, 960, 640);
+  (st.tiles || "").split("").forEach((v, i) => {
+    const x = (i % cols) * TW, y = Math.floor(i / cols) * TH, cx = x + TW / 2, cy = y + TH / 2;
+    if (v === "2") {                // lava: flowing blobs and slow bubbles
+      const g = c.createLinearGradient(x, y, x + TW, y + TH); g.addColorStop(0, "#ff8a00"); g.addColorStop(1, "#e63200"); c.fillStyle = g; c.fillRect(x, y, TW, TH);
+      c.save(); c.beginPath(); c.rect(x, y, TW, TH); c.clip();
+      for (let k = 0; k < 3; k++) { const bx = x + ((k * 47 + sec * 14) % (TW + 60)) - 30, by = y + 20 + k * 38 + Math.sin(sec + k + i) * 6; c.fillStyle = "rgba(255,214,80,.45)"; c.beginPath(); c.ellipse(bx, by, 26, 9, 0, 0, Math.PI * 2); c.fill(); }
+      const f = (sec * 0.5 + i * 0.37) % 1; c.fillStyle = "#ffd34d"; c.strokeStyle = "#a82200"; c.lineWidth = 2; c.beginPath(); c.arc(cx + Math.sin(i) * 25, cy + Math.cos(i) * 25, 3 + f * 8, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.restore();
+    } else {                        // stone slabs (a warm glow and cracks when they're about to go)
+      c.fillStyle = (i + Math.floor(i / cols)) % 2 ? "#6b5b7b" : "#625370"; c.fillRect(x + 3, y + 3, TW - 6, TH - 6);
+      c.fillStyle = "rgba(255,255,255,.08)"; c.fillRect(x + 3, y + 3, TW - 6, 10);
+      if (v === "1") {
+        const k = st.warnUntil ? Math.max(0, Math.min(1, 1 - (st.warnUntil - t) / 1700)) : 1;
+        c.fillStyle = `rgba(255,${140 - 60 * k},0,${0.35 + 0.35 * k})`; c.fillRect(x + 3, y + 3, TW - 6, TH - 6);
+        c.strokeStyle = `rgba(255,230,120,${0.4 + 0.5 * k})`; c.lineWidth = 3; c.beginPath(); c.moveTo(cx - 30, cy - 20); c.lineTo(cx - 6, cy); c.lineTo(cx - 14, cy + 22); c.moveTo(cx - 6, cy); c.lineTo(cx + 24, cy - 8); c.lineTo(cx + 34, cy + 18); c.stroke();
+        if (st.warnUntil) { c.font = "900 26px Nunito, system-ui, sans-serif"; c.textAlign = "center"; c.lineWidth = 5; c.strokeStyle = "#3a1200"; const n = Math.max(0, (st.warnUntil - t) / 1000).toFixed(1); c.strokeText(n, cx, cy + 9); c.fillStyle = "#fff"; c.fillText(n, cx, cy + 9); }
+      }
+      c.strokeStyle = "#1b1530"; c.lineWidth = 3; c.strokeRect(x + 3, y + 3, TW - 6, TH - 6);
+    }
+  });
+  for (let i = 0; i < 18; i++) { const k = (sec * 0.15 + i * 0.13) % 1, x = (i * 97) % 960 + Math.sin(sec + i) * 10, y = 660 - k * 700; c.fillStyle = `rgba(255,${170 + (i % 3) * 30},70,${0.7 * (1 - k)})`; c.fillRect(x, y, 3, 3); }     // embers drifting up
+  Object.entries(st.players).forEach(([id, p]) => { if (id === me.id || p.l) return; const d = mgPos(id, p, dt, 290); if (p.ds) mgDashTrail(c, d.x, d.y, d); mgCube(c, p, d.x, d.y, 30, false, t); });
+  const mine = st.players[me.id];
+  if (mine) { const d = mgPos(me.id, mine, dt, 290); if (mgDashing(performance.now())) mgDashTrail(c, d.x, d.y); mgCube(c, mine, d.x, d.y, 30, true, t); }
+  if (st.state === "play") {
+    const alive = Object.values(st.players).filter(p => p.a && !p.l).length;
+    mgBanner(c, `🌋 ${Math.max(0, Math.ceil((st.endAt - t) / 1000))}s left · ${alive} standing`, mine && !mine.a ? "You fell in! Watching the rest." : "Get off the glowing squares before they turn to lava!", mine && !mine.a ? "#a3a7b5" : "#ffb74d");
+    if (mine && mine.a) mgDashHud(c);
+  }
+}
+// ---- Red Light Green Light
+function drawRlgl(c, dt) {
+  const st = MG, t = mgNow(), sec = performance.now() / 1000, L = st.light || "red", col = L === "green" ? "#2e7d32" : L === "yellow" ? "#f9a825" : "#c62828";
+  // a grassy race track: lanes, swaying grass at the edges, a chequered finish
+  const g = c.createLinearGradient(0, 0, 960, 0); g.addColorStop(0, "#58c45a"); g.addColorStop(1, "#3ea54b"); c.fillStyle = g; c.fillRect(0, 0, 960, 640);
+  for (let k = 0; k < 8; k++) { c.fillStyle = k % 2 ? "rgba(255,255,255,.07)" : "rgba(0,0,0,.04)"; c.fillRect(0, 70 + k * 70, 960, 70); }
+  c.strokeStyle = "rgba(255,255,255,.55)"; c.lineWidth = 3; c.setLineDash([18, 14]); for (let k = 1; k < 8; k++) { c.beginPath(); c.moveTo(0, 70 + k * 70); c.lineTo(960, 70 + k * 70); c.stroke(); } c.setLineDash([]);
+  c.fillStyle = "rgba(255,255,255,.8)"; c.fillRect((st.startX || 50) + 22, 70, 6, 570);
+  for (let i = 0; i < 40; i++) { const x = (i * 211) % 960, y = i % 2 ? 76 : 632, sw = Math.sin(sec * 1.7 + i) * 4; c.strokeStyle = "#2b8a3a"; c.lineWidth = 3; c.lineCap = "round"; for (let j = -1; j <= 1; j++) { c.beginPath(); c.moveTo(x + j * 4, y); c.lineTo(x + j * 6 + sw, y - 10); c.stroke(); } }
+  const fx = st.finish || 900;              // the chequered finish line
+  for (let y = 70, k = 0; y < 640; y += 16, k++) for (let j = 0; j < 2; j++) { c.fillStyle = (k + j) % 2 ? "#222" : "#f2f2f2"; c.fillRect(fx + j * 12, y, 12, 16); }
+  c.strokeStyle = "#1b1530"; c.lineWidth = 3; c.strokeRect(fx, 70, 24, 570);
+  // the traffic light (top right): a cartoon box, the lit one glows softly
+  c.fillStyle = "#2b2b3a"; c.strokeStyle = "#1b1530"; c.lineWidth = 4; c.beginPath(); c.roundRect ? c.roundRect(790, 80, 150, 60, 14) : c.rect(790, 80, 150, 60); c.fill(); c.stroke();
+  ["red", "yellow", "green"].forEach((k, i) => {
+    const on = k === L, cx = 818 + i * 47, cc = { red: "#ff5252", yellow: "#ffd54f", green: "#69f0ae" }[k];
+    if (on) { const gg = c.createRadialGradient(cx, 110, 4, cx, 110, 34); gg.addColorStop(0, cc + "aa"); gg.addColorStop(1, cc + "00"); c.fillStyle = gg; c.fillRect(cx - 34, 76, 68, 68); }
+    c.fillStyle = on ? cc : "#454556"; c.beginPath(); c.arc(cx, 110, 17, 0, Math.PI * 2); c.fill(); c.strokeStyle = "#1b1530"; c.lineWidth = 3; c.stroke();
+    if (on) { c.fillStyle = "rgba(255,255,255,.6)"; c.beginPath(); c.arc(cx - 5, 104, 5, 0, Math.PI * 2); c.fill(); }
+  });
+  const sp = st.speed || MINI.RL_SPEED;
+  Object.entries(st.players).forEach(([id, p]) => { if (id === me.id || p.l) return; const d = mgPos(id, p, dt, sp); mgCube(c, p, d.x, d.y, 26, false, t); if (p.dn) { c.font = "16px system-ui"; c.textAlign = "center"; c.fillText(["🥇", "🥈", "🥉"][p.dn - 1] || "✔", d.x, d.y + 34); } });
+  const mine = st.players[me.id];
+  if (mine) { const d = mgPos(me.id, mine, dt, sp); mgCube(c, mine, d.x, d.y, 26, true, t); }
+  if (st.state === "play") {
+    const msg = L === "green" ? "🟢 GREEN: GO!" : L === "yellow" ? "🟡 Get ready to stop…" : "🔴 RED: DON'T MOVE!";
+    mgBanner(c, mine && !mine.a ? "You moved on red: out" : mine && mine.dn ? `You finished ${["1st", "2nd", "3rd"][mine.dn - 1] || mine.dn + "th"}!` : msg, `${Math.max(0, Math.ceil((st.endAt - t) / 1000))}s left · first 3 over the line win`, col);
+  }
+}
+// ---- Lights Out (hide and seek in the dark)
+// The server only sends the hiders you could actually see, so the darkness here is just how it looks.
+let loDark = null;
+function drawLights(c, dt) {
+  const st = MG, t = mgNow(), sec = performance.now() / 1000, mine = st.players[me.id], hunter = mine && mine.h;
+  // the floor: a night-time courtyard (grass and stone path), crates to hide behind
+  const g = c.createLinearGradient(0, 0, 0, 640); g.addColorStop(0, "#2f6b45"); g.addColorStop(1, "#24563a"); c.fillStyle = g; c.fillRect(0, 0, 960, 640);
+  c.fillStyle = "#7c6f62"; c.fillRect(0, 300, 960, 44); c.fillRect(458, 0, 44, 640);
+  for (let x = 0; x < 960; x += 44) { c.strokeStyle = "rgba(0,0,0,.25)"; c.lineWidth = 2; c.strokeRect(x, 300, 44, 44); }
+  for (let y = 0; y < 640; y += 44) c.strokeRect(458, y, 44, 44);
+  for (let i = 0; i < 60; i++) { const x = (i * 157) % 960, y = (i * 97) % 640, sw = Math.sin(sec * 1.5 + i) * 3; c.strokeStyle = "#3f8f58"; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + sw, y - 9); c.moveTo(x + 4, y); c.lineTo(x + 6 + sw, y - 7); c.stroke(); }
+  (st.boxes || []).forEach(([x, y, w, h]) => {
+    c.fillStyle = "rgba(0,0,0,.3)"; c.fillRect(x + 6, y + 8, w, h);
+    c.fillStyle = "#b07a3c"; c.fillRect(x, y, w, h); c.strokeStyle = "#1b1530"; c.lineWidth = 4; c.strokeRect(x, y, w, h);
+    c.strokeStyle = "#8a5a28"; c.lineWidth = 4; c.beginPath(); c.moveTo(x + 6, y + 6); c.lineTo(x + w - 6, y + h - 6); c.moveTo(x + w - 6, y + 6); c.lineTo(x + 6, y + h - 6); c.stroke();
+    c.fillStyle = "rgba(255,255,255,.12)"; c.fillRect(x + 4, y + 4, w - 8, 6);
+  });
+  // everyone you can see (the server didn't send the others)
+  const ids = Object.keys(st.players), draw = {};
+  Object.keys(MG_DRAW).forEach(id => { if (!st.players[id]) delete MG_DRAW[id]; });       // out of sight: when they're seen again, they appear where they are
+  ids.forEach(id => { const p = st.players[id]; if (p.l) return; draw[id] = mgPos(id, p, dt, p.h ? MINI.LO_HUNT_SPEED : MINI.LO_HIDE_SPEED); });
+  // the darkness: light around you, and around every hunter's torch (a gentle flicker, never a flash)
+  const dk = loDark || (loDark = document.createElement("canvas")); dk.width = 960; dk.height = 640;
+  const d = dk.getContext("2d"); d.globalCompositeOperation = "source-over"; d.fillStyle = st.state === "play" ? "rgba(6,6,20,.93)" : "rgba(6,6,20,.55)"; d.fillRect(0, 0, 960, 640);
+  d.globalCompositeOperation = "destination-out";
+  const hole = (x, y, r) => { const gg = d.createRadialGradient(x, y, r * 0.35, x, y, r); gg.addColorStop(0, "rgba(0,0,0,1)"); gg.addColorStop(1, "rgba(0,0,0,0)"); d.fillStyle = gg; d.fillRect(x - r, y - r, r * 2, r * 2); };
+  ids.forEach(id => { const p = st.players[id], q = draw[id]; if (!q) return; if (p.h) hole(q.x, q.y, st.torch * (1 + Math.sin(sec * 3 + id.length) * 0.02)); else if (id === me.id && p.a) hole(q.x, q.y, st.glow); });
+  c.drawImage(dk, 0, 0);
+  // warm torch light on top
+  ids.forEach(id => { const p = st.players[id], q = draw[id]; if (!q || !p.h) return; const gg = c.createRadialGradient(q.x, q.y, 10, q.x, q.y, st.torch); gg.addColorStop(0, "rgba(255,220,120,.18)"); gg.addColorStop(1, "rgba(255,220,120,0)"); c.fillStyle = gg; c.fillRect(q.x - st.torch, q.y - st.torch, st.torch * 2, st.torch * 2); });
+  ids.forEach(id => {
+    const p = st.players[id], q = draw[id]; if (!q) return;
+    if (p.ds) mgDashTrail(c, q.x, q.y, q);
+    if (!p.h && !p.a) c.globalAlpha = 0.35;
+    mgCube(c, p, q.x, q.y, 28, id === me.id, t); c.globalAlpha = 1;
+    if (p.h) { c.font = "18px system-ui"; c.textAlign = "center"; c.fillText("🔦", q.x + 22, q.y + 6); }
+  });
+  if (st.state === "play") {
+    const hiding = st.hideUntil && t < st.hideUntil;
+    const head = hunter ? (hiding ? `Count to ${Math.ceil((st.hideUntil - t) / 1000)}… (you're a HUNTER)` : "🔦 Find the hiders!") : mine && !mine.a ? "You were found! Watching the rest." : hiding ? `HIDE! Hunters start in ${Math.ceil((st.hideUntil - t) / 1000)}s` : "Stay hidden!";
+    mgBanner(c, head, `${Math.max(0, Math.ceil(((st.endAt || t) - t) / 1000))}s left · ${st.free != null ? st.free : "?"} still hidden`, hunter ? "#ffd54f" : mine && !mine.a ? "#a3a7b5" : "#9be7ff");
+    if (mine && mine.a) mgDashHud(c);
+  }
 }

@@ -106,7 +106,7 @@ const TUT_SLIDES = [
   },
   {
     title: "🏆 Competitive mode",
-    text: "Bring <b>your own 3 abilities</b> (equip them in Inventory). The winner can only add or remove <b>passive</b> rules. Press <b>Find a match</b> to play for points: <b>+25 per win</b> and <b>+5 for every player you get out</b>. Brave? Try <b>🎲 High Risk</b>: everyone bets points, the winner takes the pot. If nobody else is online after 25 seconds, 4 bots join. Private rooms with a code don't give points.",
+    text: "Bring <b>your own 3 abilities</b> (equip them in Inventory). The winner can only add or remove <b>passive</b> rules. Matchmade games give <b>2x points</b>: <b>+50 per win</b>, <b>+10 for every player you get out</b>. Brave? Try <b>🎲 High Risk</b>: everyone bets points, the winner takes the pot. Private rooms with a code don't give points.",
     draw(c, t) {
       [["🔥", "J"], ["☢️", "K"], ["🧱", "L"]].forEach(([ic, key], i) => {
         const x = 70 + i * 74, y = 90;
@@ -116,8 +116,8 @@ const TUT_SLIDES = [
       });
       tText(c, "your loadout", 144, 178, "#8a90a2", 13);
       const k = (t % 2000) / 2000;
-      c.globalAlpha = 1 - k; tText(c, "+25 ⭐", 370, 120 - k * 40, "#ffd54f", 30); c.globalAlpha = 1;
-      tText(c, "🔎 Find a match", 370, 175, "#9ec1ff", 15);
+      c.globalAlpha = 1 - k; tText(c, "+50 ⭐", 370, 120 - k * 40, "#ffd54f", 30); c.globalAlpha = 1;
+      tText(c, "🗺️ Play competitive new", 370, 175, "#9ec1ff", 15);
     },
   },
   {
@@ -257,21 +257,98 @@ const TUT_SLIDES = [
   },
 ];
 
-let tutIdx = 0, tutShownAt = 0, tutFirstTime = false, tutOpen = false, tutTimer = null;
+
+// ---------------------------------------------------------------- the December update: shown to everyone who's played before
+// (and slotted into the new-player tutorial too). Admin things aren't in here.
+const UPDATE_SLIDES = [
+  {
+    title: "🗺️ Competitive: two ways to play",
+    text: "In the Competitive tab, <b>Play competitive new</b> has <b>maps and voting</b>. The thinner button under it is the <b>original</b> game, without them. Both give <b>2x points</b> now.",
+    draw(c, t) {
+      c.fillStyle = "#ef5f2a"; c.fillRect(60, 50, 360, 64); tText(c, "🗺️ Play competitive new", 240, 90, "#fff", 20);
+      c.fillStyle = "#3a3f4e"; c.fillRect(60, 126, 360, 34); tText(c, "Play original mode", 240, 149, "#e6e6e6", 14);
+      const k = (t % 2000) / 2000; c.globalAlpha = 1 - k; tText(c, "2x ⭐", 240, 220 - k * 20, "#ffd54f", 28); c.globalAlpha = 1;
+    },
+  },
+  {
+    title: "🗳️ Voting before every round",
+    text: "First everyone votes for <b>1 of 3 maps</b> (20s). Then on two rules (20s): <b>🚫 No abilities</b> (needs 80% yes) and <b>🤖 Bots</b> (needs 51%). Once everyone's voted it starts straight away. After a round, the winner has 10s to add or remove a passive, and everyone sees it on the next vote.",
+    draw(c, t) {
+      const ids = ["space", "water", "lava"], pick = Math.floor(t / 1200) % 3;
+      ids.forEach((id, i) => { const x = 30 + i * 145; c.fillStyle = i === pick ? "#2f2a1c" : "#262a35"; c.fillRect(x, 30, 130, 120); c.strokeStyle = i === pick ? "#ffd54f" : "#3a3f4e"; c.lineWidth = 3; c.strokeRect(x, 30, 130, 120);
+        tText(c, MAPS[id].icon, x + 65, 80, "#fff", 30); tText(c, MAPS[id].name, x + 65, 115, "#fff", 14); tText(c, `${i === pick ? 2 : i === (pick + 1) % 3 ? 1 : 0} votes`, x + 65, 138, "#ffd54f", 12); });
+      tText(c, "🚫 No abilities: 80%   ·   🤖 Bots: 51%", 240, 200, "#cfd3e0", 14);
+      tText(c, `${20 - Math.floor(t / 1000) % 20}s`, 440, 20, "#ffd54f", 14);
+    },
+  },
+  {
+    title: "🌍 The maps",
+    text: "Each map changes the game a bit: slower balls in <b>Space</b>, a mountain the ball can bounce off in <b>Open World</b>, waves that move people in <b>Water</b>, stuns in <b>Chaos Lightning</b>, drifting rocks in <b>Lava</b>, a spinning circle, and the <b>Wheel</b> (it picks the winner!). The vote says what each one does.",
+    draw(c, t) {
+      const ids = MAP.IDS, on = Math.floor(t / 900) % ids.length;
+      ids.forEach((id, i) => { const x = 40 + (i % 4) * 110, y = 30 + Math.floor(i / 4) * 95; c.fillStyle = i === on ? "#2f2a1c" : "#23262f"; c.fillRect(x, y, 96, 80);
+        tText(c, MAPS[id].icon, x + 48, y + 40, "#fff", 28); tText(c, MAPS[id].name.length > 12 ? MAPS[id].name.slice(0, 11) + "…" : MAPS[id].name, x + 48, y + 68, i === on ? "#ffd54f" : "#aab", 12); });
+      tText(c, MAPS[ids[on]].desc.length > 62 ? MAPS[ids[on]].desc.slice(0, 60) + "…" : MAPS[ids[on]].desc, 240, 236, "#cfd3e0", 12);
+    },
+  },
+  {
+    title: "🎮 New minigames",
+    text: "<b>🌋 Floor is Lava</b>: get off the orange squares. <b>🚦 Red Light Green Light</b>: only move on green. <b>🔦 Lights Out</b>: hide and seek in the dark (hunters have torches). Also: <b>King of the Dot</b> shares points between everyone on the dot (and cubes are solid), <b>Reaction Clap</b> is people only, and the <b>Ultra Boss</b> gives you 3 lives.",
+    draw(c, t) {
+      const k = Math.floor(t / 1800) % 3;
+      if (k === 0) { for (let i = 0; i < 24; i++) { const x = 60 + (i % 6) * 60, y = 40 + Math.floor(i / 6) * 50, v = (i * 7 + Math.floor(t / 600)) % 9; c.fillStyle = v === 0 ? "#e64a19" : v === 1 ? "#f0a030" : "#3c3f46"; c.fillRect(x, y, 56, 46); } tCube(c, 150 + Math.sin(t / 400) * 40, 110, "#4fc3f7", "You", 26); tText(c, "🌋 Floor is Lava", 240, 245, "#ffb74d", 15); }
+      if (k === 1) { const g = Math.floor(t / 900) % 2 === 0; c.fillStyle = g ? "#2e7d32" : "#c62828"; c.beginPath(); c.arc(420, 50, 18, 0, Math.PI * 2); c.fill(); c.fillStyle = "#e0e0e0"; c.fillRect(440, 80, 8, 150); [0, 1, 2].forEach(i => tCube(c, 80 + ((t / 8 + i * 70) % 300), 100 + i * 45, ["#4fc3f7", "#ffb74d", "#ba68c8"][i], "", 22)); tText(c, "🚦 Red Light Green Light", 240, 245, "#69f0ae", 15); }
+      if (k === 2) { c.fillStyle = "#070714"; c.fillRect(0, 0, 480, 230); const hx = 240 + Math.sin(t / 700) * 120, hy = 115 + Math.cos(t / 900) * 40; const g = c.createRadialGradient(hx, hy, 10, hx, hy, 80); g.addColorStop(0, "rgba(255,220,120,.55)"); g.addColorStop(1, "rgba(255,220,120,0)"); c.fillStyle = g; c.fillRect(hx - 80, hy - 80, 160, 160); c.fillStyle = "#b07a3c"; c.fillRect(70, 60, 50, 40); c.fillRect(350, 140, 60, 40); tCube(c, hx, hy, "#ffb74d", "🔦", 24); tCube(c, 95, 120, "#4fc3f7", "", 18); tText(c, "🔦 Lights Out", 240, 245, "#ffd54f", 15); }
+    },
+  },
+  {
+    title: "👀 Watch your friends",
+    text: "Friend in the daily minigame? Press <b>Join</b> in Friends. If their game has already started, you <b>watch it</b>, then you both go into the <b>next one together</b>. Some days there's a <b>second minigame</b> too, and surprise <b>Ultra Boss</b> runs (the Play tab shows them).",
+    draw(c, t) {
+      tCube(c, 140, 120, "#4fc3f7", "Friend", 40); tText(c, "👀", 340, 110, "#fff", 40); tText(c, "you, watching", 340, 150, "#8a90a2", 13);
+      const k = (t % 3000) / 3000; if (k > 0.6) { tText(c, "Next game: together!", 240, 220, "#7ee787", 16); }
+    },
+  },
+  {
+    title: "⭐ Bonus Star: 2x points",
+    text: "The Bonus Star (every 10 minutes) can now give <b>2x points</b> from games: <b>5 minutes</b> (15%) or <b>10 minutes</b> (8%), and very rarely a whole <b>hour</b> (1%). Otherwise it's points: 5 (50%), 10 (21%) or 25 (5%). The badge in the top right shows how long's left.",
+    draw(c, t) {
+      tText(c, "⭐", 160, 130 + Math.sin(t / 300) * 6, "#ffd54f", 64);
+      c.fillStyle = "#6a3cff"; c.fillRect(260, 95, 170, 34); tText(c, `⚡ 2x points · ${4 - Math.floor(t / 1000) % 5}:${String(59 - Math.floor(t / 1000) % 60).padStart(2, "0")}`, 345, 118, "#fff", 14);
+    },
+  },
+  {
+    title: "🧱 Level Maker: shapes for one phase",
+    text: "In the Level Maker, a new shape belongs to <b>the phase you're editing</b>. Pick a shape and use <b>Shows in</b> to put it in one phase or <b>every phase</b>. Levels made before stay exactly the same.",
+    draw(c, t) {
+      const ph = Math.floor(t / 1500) % 2;
+      [0, 1].forEach(i => { c.fillStyle = i === ph ? "#f2c14e" : "#2a2c36"; c.fillRect(150 + i * 100, 20, 80, 26); tText(c, `Phase ${i + 1}`, 190 + i * 100, 38, i === ph ? "#1a1408" : "#aab", 13); });
+      c.fillStyle = "#78909c"; if (ph === 0) c.fillRect(120, 100, 70, 70); else { c.beginPath(); c.arc(330, 135, 38, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = "#a1887f"; c.beginPath(); c.moveTo(240, 95); c.lineTo(275, 175); c.lineTo(205, 175); c.closePath(); c.fill();
+      tText(c, ph === 0 ? "square: phase 1 only" : "circle: phase 2 only", 240, 215, "#cfd3e0", 13); tText(c, "triangle: every phase", 240, 238, "#8a90a2", 12);
+    },
+  },
+];
+// new players get the update slides too, before the last two
+TUT_SLIDES.splice(TUT_SLIDES.length - 2, 0, ...UPDATE_SLIDES);
+const UPDATE_TOUR = [...UPDATE_SLIDES, TUT_SLIDES[TUT_SLIDES.length - 1]];
+
+let tutIdx = 0, tutShownAt = 0, tutFirstTime = false, tutOpen = false, tutTimer = null, tutList = TUT_SLIDES;
 let tutWhatsNew = false;
 function openTutorial(firstTime, seenBefore) {
   tutFirstTime = !!firstTime; tutIdx = 0; tutOpen = true; tutWhatsNew = !!(firstTime && seenBefore);
+  tutList = tutWhatsNew ? UPDATE_TOUR : TUT_SLIDES;              // played before: just what's new
   el("tutModal").style.display = "flex";
   showTutSlide();
   requestAnimationFrame(tutLoop);
 }
 function showTutSlide() {
-  const s = TUT_SLIDES[tutIdx];
+  const s = tutList[tutIdx];
   el("tutTitle").textContent = s.title;
-  el("tutText").innerHTML = (tutWhatsNew && tutIdx === 0 ? `<div class="tutNew">✨ The game got new features! Here's the tutorial again with the new slides.</div>` : "") + s.text;
-  el("tutDots").innerHTML = TUT_SLIDES.map((_, i) => `<span class="${i === tutIdx ? "on" : ""}"></span>`).join("");
+  el("tutText").innerHTML = (tutWhatsNew && tutIdx === 0 ? `<div class="tutNew">✨ New in this update (${tutList.length} quick slides)</div>` : "") + s.text;
+  el("tutDots").innerHTML = tutList.map((_, i) => `<span class="${i === tutIdx ? "on" : ""}"></span>`).join("");
   el("tutBack").disabled = tutIdx === 0;
-  el("tutNext").textContent = tutIdx === TUT_SLIDES.length - 1 ? "Let's play!" : "Next →";
+  el("tutNext").textContent = tutIdx === tutList.length - 1 ? "Let's play!" : "Next →";
   tutShownAt = performance.now();
   el("tutNext").disabled = true;
   el("tutNext").classList.add("waiting");
@@ -282,12 +359,12 @@ function tutLoop() {
   if (!tutOpen) return;
   const cv = el("tutCanvas"), c = cv.getContext("2d");
   c.clearRect(0, 0, cv.width, cv.height);
-  try { TUT_SLIDES[tutIdx].draw(c, performance.now() - tutShownAt); } catch (e) { console.error(e); }
+  try { tutList[tutIdx].draw(c, performance.now() - tutShownAt); } catch (e) { console.error(e); }
   requestAnimationFrame(tutLoop);
 }
 function tutNext() {
   if (performance.now() - tutShownAt < TUT_MIN_MS) return;   // must stay 0.5s on each slide
-  if (tutIdx < TUT_SLIDES.length - 1) { tutIdx++; showTutSlide(); return; }
+  if (tutIdx < tutList.length - 1) { tutIdx++; showTutSlide(); return; }
   tutOpen = false;
   el("tutModal").style.display = "none";
   if (tutFirstTime) api("tutorialDone").catch(e => console.error(e));

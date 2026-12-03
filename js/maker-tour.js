@@ -70,6 +70,7 @@ const MT_STEPS = [
     • <b>Solid</b>: 100% is solid, lower is see-through.<br>
     • <b>Outline</b>: off unless you tick it, then pick its colour.<br>
     • <b>Start angle</b>: how it's turned at the start.<br>
+    • <b>Shows in</b>: just one phase (a new shape belongs to the phase you're editing), or <b>every phase</b>.<br>
     • <b>Starts invisible</b> (show it later with the timeline), <b>Blocks balls</b>, <b>Blocks walking</b> (you and enemies). Tick any of them, all of them, or none.` },
   { sel: "#arPanel", build: true, act: () => { arPickShape(0); const p = el("arPanel"), m = p.querySelector(".arSub"); if (m) p.scrollTop = m.offsetTop - 60; }, title: "Shape: moves and turns", text: `• <b>Moves</b>: each stop is where it goes next, with <b>how many seconds</b> that move takes. ✕ removes a stop.<br>
     • <b>Add stops on the board</b>: click to add stops (up to 8).<br>

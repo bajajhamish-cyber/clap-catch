@@ -407,6 +407,7 @@ function arPanShape(box) {
     ${arRange("arShO", "Solid", 0, 100, 5, q.o, q.o + "%")}
     <div class="arChecks">${arCheck("arShOl", "Outline", !!q.ol)}${q.ol ? `<label class="arRow"><span>Outline colour</span><input id="arShOlC" type="color" value="${q.ol}"></label>` : ""}</div>
     ${arRange("arShA", "Start angle", -180, 180, 5, q.a || 0, (q.a || 0) + "°")}
+    <label class="arRow"><span>Shows in</span><select id="arShPi">${AR.ph.map((p, k) => `<option value="${k}" ${q.pi === k ? "selected" : ""}>Phase ${k + 1} only</option>`).join("")}<option value="all" ${q.pi == null ? "selected" : ""}>Every phase</option></select></label>
     <div class="arChecks">${arCheck("arShIv", "Starts invisible", q.iv, "Show it later with the Shapes row of the timeline")}${arCheck("arShBb", "Blocks balls", q.bb)}${arCheck("arShBp", "Blocks walking", q.bp, "You and enemies can't go through it")}</div>
     <div class="arSub">Moves <span class="muted small">(each stop: how long it takes to get there)</span></div>
     <div class="arList">${legs.map((w, k) => `<div class="row"><span class="small">Stop ${k + 1}</span><input type="number" min="0.2" max="30" step="0.1" value="${w[2]}" data-leg="${k}" class="arNum"> s<button type="button" class="ghost small" data-legdel="${k}">✕</button></div>`).join("") || `<span class="muted small">It stays still.</span>`}</div>
@@ -424,6 +425,7 @@ function arPanShape(box) {
   on("arShOlC", () => { q.ol = el("arShOlC").value; arChanged(); });
   on("arShO", () => { q.o = +el("arShO").value; el("arShOV").textContent = q.o + "%"; arChanged(); });
   on("arShA", () => { q.a = +el("arShA").value; el("arShAV").textContent = q.a + "°"; arChanged(); });
+  on("arShPi", () => { const v = el("arShPi").value; if (v === "all") delete q.pi; else q.pi = +v; if (q.pi != null && q.pi !== arPh) arUsePhase(q.pi); arChanged(); });
   [["arShIv", "iv"], ["arShBb", "bb"], ["arShBp", "bp"], ["arShLp", "lp"]].forEach(([id, k]) => on(id, () => { if (el(id).checked) q[k] = 1; else delete q[k]; arChanged(); }));
   box.querySelectorAll("[data-leg]").forEach(x => x.onchange = () => { q.m[+x.dataset.leg][2] = Math.max(0.2, Math.min(30, +x.value || 1)); arChanged(); });
   box.querySelectorAll("[data-legdel]").forEach(b => b.onclick = () => { q.m.splice(+b.dataset.legdel, 1); if (!q.m.length) delete q.m; arPanel(); arChanged(); });
@@ -438,7 +440,7 @@ function arPanShape(box) {
 function arDraw() {
   const c = el("arCanvas").getContext("2d"), paths = el("arShowPaths") ? el("arShowPaths").checked : true;
   const shSel = arPick && arPick.kind === "shape" ? arPick.i : -1;
-  arenaBoard(c, PH, { sel: arSel, paths, labels: true, hot: arHot, level: AR, shapes: "edit", shSel });
+  arenaBoard(c, PH, { sel: arSel, paths, labels: true, hot: arHot, level: AR, shapes: "edit", shSel, ph: arPh });
   // the selected dot
   if (arPick && arPick.kind === "dot" && PH.p[arPick.i]) { const [x, y] = arenaPx(PH.p[arPick.i][0], PH.p[arPick.i][1]); c.strokeStyle = "#ffd54f"; c.lineWidth = 3; c.setLineDash([4, 4]); c.beginPath(); c.arc(x, y, 21, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
   // shape paths (dashed), numbered stops
@@ -462,7 +464,7 @@ function arGrid(ev) {
 const arNear = (a, b, d) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= d;
 function arDotAt(g) { return PH.p.findIndex(d => arNear(d, g, 1.2)); }
 function arEnemyAt(g) { return PH.e.findIndex(e => arNear([e.x, e.y], g, 1.5)); }
-function arShapeAt(g) { for (let i = AR.sh.length - 1; i >= 0; i--) { const o = arenaShapeAt(AR, i, 0); o.v = 1; if (arenaInShape(o, g, 0.6)) return i; } return -1; }
+function arShapeAt(g) { for (let i = AR.sh.length - 1; i >= 0; i--) { const o = arenaShapeAt(AR, i, 0, arPh); if (o.off) continue; o.v = 1; if (arenaInShape(o, g, 0.6)) return i; } return -1; }
 function arPathOk(e, k, q) {               // can enemy e's walk go through stop q (as stop number k)?
   const pts = [[e.x, e.y], ...e.m]; pts.splice(k + 1, 0, q);
   return PH.p.every(d => pts.every((p, i) => !i || segDist(d, pts[i - 1], p) >= ARENA.CLEAR));
@@ -534,7 +536,7 @@ function arDown(ev) {
   if (arTool === "shape") {
     const si = arShapeAt(g); if (si >= 0) return arPickShape(si);
     if (AR.sh.length >= ARENA.SHAPES) return say(`${ARENA.SHAPES} shapes at most`);
-    AR.sh.push({ k: "s", x: g[0], y: g[1], z: 3, c: "#78909c", o: 100 }); arPickShape(AR.sh.length - 1);
+    AR.sh.push({ k: "s", x: g[0], y: g[1], z: 3, c: "#78909c", o: 100, pi: arPh }); arPickShape(AR.sh.length - 1);      // new shapes belong to this phase
   }
   if (arTool === "erase") {
     const wi = PH.e.map((x, i) => [i, x.m.findIndex(p => arNear(p, g, 1))]).find(([, k]) => k >= 0);
@@ -594,11 +596,17 @@ function tlInit() {
     const room = ARENA.MAX_SEC - tlEnd(); if (room < ARENA.MIN_PHASE) return toast(`No room: the level is already ${tlEnd()}s (120s at most). Shorten a phase first.`, true);
     const copy = JSON.parse(JSON.stringify(AR.ph[AR.ph.length - 1]));      // starts as a copy, so "same map, new attacks" is easy
     copy.d = Math.min(20, room); copy.tr = "fade"; AR.ph.push(copy);
+    const from = AR.ph.length - 2, to = AR.ph.length - 1;               // and so do the last phase's own shapes (if there's room)
+    AR.sh.filter(q => q.pi === from).forEach(q => { if (AR.sh.length < ARENA.SHAPES) AR.sh.push(Object.assign(JSON.parse(JSON.stringify(q)), { pi: to })); });
     arUsePhase(AR.ph.length - 1); tlSel = { kind: "phase", i: arPh }; tlBoxShow(); mkUpdate();
   };
   el("tlDelPhase").onclick = () => {
     if (AR.ph.length < 2) return toast("A level needs at least one phase", true);
     if (!confirm(`Delete phase ${arPh + 1}?`)) return;
+    // that phase's own shapes go with it (and their timeline changes); later phases' shapes move up one
+    for (let i = AR.sh.length - 1; i >= 0; i--) if (AR.sh[i].pi === arPh) { AR.sh.splice(i, 1); AR.shx = AR.shx.filter(v => v[1] !== i).map(v => v[1] > i ? [v[0], v[1] - 1, v[2], v[3]] : v); }
+    AR.sh.forEach(q => { if (q.pi > arPh) q.pi--; });
+    if (arPick && arPick.kind === "shape") arPick = null;
     AR.ph.splice(arPh, 1); AR.ph[0].tr = "none"; tlTrim(); arUsePhase(Math.min(arPh, AR.ph.length - 1)); tlSel = null; tlBoxShow(); mkUpdate();
   };
 }
