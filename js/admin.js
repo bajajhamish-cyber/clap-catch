@@ -102,24 +102,31 @@ function showAdminTabs() {
   const open = document.querySelector("[data-atab].active");
   if (!open || open.hidden) { const first = document.querySelector(".adminSide [data-atab]:not([hidden])"); if (first) adminTab(first.dataset.atab); }
 }
+// which parts of Main this admin has: known from their account straight away, so nothing they don't have
+// ever shows (not even for a moment while the lists load). Everything starts hidden in the page.
+function adminMainShow(owner) {
+  const secs = PROFILE.adminMain || [], has = k => owner || secs.includes(k);
+  el("adminMiniCard").hidden = !has("mini");
+  el("adminLuckyCard").hidden = !has("lucky");
+  el("adminNearCard").hidden = !has("near");
+  el("adminEventCard").hidden = !has("events");
+  el("adminSettingsCard").hidden = !has("settings");
+  el("adminBanCard").hidden = !has("bans");
+}
 async function refreshAdmin() {
   if (!PROFILE || !PROFILE.isAdmin) return;
   showAdminTabs();
   if (!myTabs().includes("main")) return;
+  adminMainShow(!!PROFILE.isOwner);
   if (typeof refreshMiniAdmin === "function") refreshMiniAdmin();
   try {
     const d = await api("adminLists");
     adminCfg = d.config;
     const owner = d.role === "owner", secs = owner ? null : (PROFILE.adminMain || []), has = k => owner || secs.includes(k);
-    el("adminMiniCard").hidden = !has("mini");
+    adminMainShow(owner);
     el("adminUpdateCard").hidden = !(owner && !adminCfg.update3);
     el("adminCreatorCard").hidden = !(has("creator") && adminCfg.update3);
-    el("adminLuckyCard").hidden = !has("lucky");
-    el("adminNearCard").hidden = !has("near");
     el("adminNearAll").hidden = el("adminNearAll").disabled = el("adminNearAllNote").hidden = !(d.role === "owner" || d.role === "helper");          // bajajhamish and kythor only
-    el("adminEventCard").hidden = !has("events");
-    el("adminSettingsCard").hidden = !has("settings");
-    el("adminBanCard").hidden = !has("bans");
     const lm = PROFILE.luckyMax;
     el("adminLuckyLimit").textContent = owner ? "" : lm ? ` You can give ${lm} a day, and not to yourself.` : " You can't give new ones right now.";
     if (has("creator") && adminCfg.update3) creatorRows((await loadCreatorSkins()) || {});

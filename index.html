@@ -429,7 +429,7 @@
   </nav>
   <div class="adminMain">
   <div class="adminPane" data-apane="main">
-  <div class="card" id="adminMiniCard">
+  <div class="card" id="adminMiniCard" hidden>
     <h3 style="margin-top:0">🎮 Daily minigame</h3>
     <div id="adminMiniNow" class="small"></div>
     <div class="row"><select id="adminMiniPick"></select><button type="button" id="adminMiniSet">Make it tomorrow's</button><button type="button" class="danger" id="adminMiniNowBtn" hidden>Switch to it now</button><button type="button" class="secondary" id="adminMiniCancel" hidden>Cancel</button></div>
@@ -454,13 +454,13 @@
     <div class="muted small">Upload a picture for each skin (PNG or JPG). It's shrunk to fit the character. Players who beat World 3 can roll them.</div>
     <div id="adminCreatorRows"></div>
   </div>
-  <div class="card" id="adminLuckyCard">
+  <div class="card" id="adminLuckyCard" hidden>
     <h3 style="margin-top:0">🍀 Lucky next spin</h3>
     <div class="muted small">Their next ability or skin pack gives the rarest item in it. They aren't told.<span id="adminLuckyLimit"></span></div>
     <div class="row"><input id="adminLuckyUser" placeholder="Username" maxlength="16"><button type="button" id="adminLuckyBtn">Give lucky spin</button></div>
     <div id="adminLuckyList" class="small"></div>
   </div>
-  <div class="card" id="adminNearCard">
+  <div class="card" id="adminNearCard" hidden>
     <h3 style="margin-top:0">🎯 Near miss next spin</h3>
     <div class="muted small">On their next pack, the rarest item in it lands right next to theirs (one side, or both sides for a double).
       Whatever they actually get is still rolled normally (or the rarest, if they also have a lucky spin). They aren't told.
@@ -470,7 +470,7 @@
       <button type="button" id="adminNearBtn">Set</button></div>
     <div id="adminNearList" class="small"></div>
   </div>
-  <div class="card" id="adminEventCard">
+  <div class="card" id="adminEventCard" hidden>
     <h3 style="margin-top:0">⏳ Limited-time events</h3>
     <div class="muted small">One at a time. It switches itself off when the timer runs out. Trading is free while any event is on.</div>
     <div id="adminEventNow" class="small" style="margin:6px 0"></div>
@@ -482,7 +482,7 @@
       <button type="button" id="adminEventStop" class="secondary">Stop</button>
     </div>
   </div>
-  <div class="card" id="adminSettingsCard">
+  <div class="card" id="adminSettingsCard" hidden>
     <h3 style="margin-top:0">⚙️ Game settings</h3>
     <div class="row" style="justify-content:space-between">
       <div><b>Anti-teaming</b><div class="muted small">Same people in 3 matchmade games in a row → kept apart for the next 3.</div></div>
@@ -493,17 +493,17 @@
       <button type="button" id="adminWorld2Btn">…</button>
     </div>
     <div id="adminWorld34" hidden>
-      <div class="row" id="adminWorld3Row" style="justify-content:space-between;margin-top:12px">
+      <div class="row" id="adminWorld3Row" hidden style="justify-content:space-between;margin-top:12px">
         <div><b>Story World 3</b><div class="muted small">Levels 21-30 (the Founder). On unless you switch it off. Switching it off also hides World 4.</div></div>
         <button type="button" id="adminWorld3Btn">…</button>
       </div>
-      <div class="row" id="adminWorld4Row" style="justify-content:space-between;margin-top:12px">
+      <div class="row" id="adminWorld4Row" hidden style="justify-content:space-between;margin-top:12px">
         <div><b>Story World 4</b><div class="muted small">Levels 31-40 (you). Off until you switch it on. Beating level 40 unlocks the Level Maker.</div></div>
         <button type="button" id="adminWorld4Btn">…</button>
       </div>
     </div>
   </div>
-  <div class="card" id="adminBanCard">
+  <div class="card" id="adminBanCard" hidden>
     <h3 style="margin-top:0">⛔ Bans (30 minutes)</h3>
     <div class="row"><input id="adminBanUser" placeholder="Username" maxlength="16"><button type="button" id="adminBanBtn" style="background:#c62828">Ban 30 min</button></div>
     <div id="adminBanList" class="small"></div>
