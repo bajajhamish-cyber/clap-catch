@@ -1,859 +1,161 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<title>Clap Catch</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Open World</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&family=Nunito:wght@400;600;700;800&family=Lilita+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 class="logo">Clap <span>Catch</span></h1>
+  <canvas id="game"></canvas>
 
-<!-- ================= LOADING (while your login is checked; stops the login screen flashing up) ================= -->
-<div id="bootScreen" class="screen"><div class="bootDots" aria-label="Loading"><i></i><i></i><i></i></div></div>
-<script>try { if (!localStorage.getItem("cc_auth")) document.getElementById("bootScreen").hidden = true; } catch (e) {}</script>
-
-<!-- ================= LOGIN ================= -->
-<div id="authScreen" class="screen" hidden>
-<script>if (document.getElementById("bootScreen").hidden) document.getElementById("authScreen").hidden = false;</script>
-  <div class="authHero">
-    <canvas id="authDemo" width="760" height="300" aria-hidden="true"></canvas>
-    <div class="authTag">Clap before you catch. <b>Fake</b> your throws. Last one standing wins.</div>
+  <div id="hud" hidden>
+    <div class="chip"><span id="dot"></span><span id="status">Connecting</span></div>
+    <div class="chip" id="online"></div>
+    <div class="chip" id="ping"></div>
+    <div class="chip" id="stats"></div>
   </div>
-  <form class="card authCard" id="authForm" onsubmit="return false">
-    <h2>Log in or create an account</h2>
-    <input id="authUser" placeholder="Username" maxlength="16" autocomplete="username">
-    <input id="authPass" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
-    <div class="row"><button type="button" id="loginBtn">Log in</button><button type="button" id="signupBtn" class="secondary">Create account</button></div>
-    <div id="authErr" class="err"></div>
-    <div class="muted small" data-u3="There's no password reset, so keep your password safe.">No email needed. There's no password reset, so if you forget your password the account is gone. Don't forget it!</div>
-  </form>
-</div>
-
-<!-- ================= BANNED ================= -->
-<div id="banScreen" class="screen" hidden>
-  <div class="card authCard center">
-    <h2>⛔ You're banned</h2>
-    <div>You can't play for another <b id="banTime">30:00</b>.</div>
-    <button type="button" id="banLogout" class="secondary">Log out</button>
+  <div id="account" hidden>
+    <span id="who"></span>
+    <button id="logout" type="button">Log out</button>
   </div>
-</div>
-
-<!-- ================= MENU ================= -->
-<div id="menuScreen" class="screen" hidden>
-  <div class="topbar">
-    <span id="whoami"></span>
-    <span id="pointsLbl" class="points"></span>
-    <button type="button" id="announceTabBtn" class="announceBtn" hidden>📢 Announcements <span id="announceBadge"></span></button>
-    <span class="row"><button id="soundBtn" class="ghost" type="button" title="Sound on/off">🔊</button><button id="keysBtn" class="ghost" type="button" onclick="openKeys()">⌨️ Keys</button><button id="tutBtn" class="ghost">📖 Tutorial</button><button id="logoutBtn" class="ghost">Log out</button></span>
+  <canvas id="minimap" width="140" height="140" hidden></canvas>
+  <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs</div>
+  <div id="abilities" hidden>
+    <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
+    <div class="ab ready" id="abQ" role="button" aria-label="Sword jab (key Q)"><b>Q</b><span>Jab</span></div>
+    <div class="ab ready specialAb" id="abPower1" role="button" aria-label="Ability slot 1" hidden><b>R</b><span>Ability 1</span></div>
+    <div class="ab ready specialAb" id="abPower2" role="button" aria-label="Ability slot 2" hidden><b>T</b><span>Ability 2</span></div>
+    <div class="ab ready shiftAb" id="abShift" role="button" aria-label="Shift ability" hidden><b>SHIFT</b><span>Shift ability</span></div>
   </div>
-  <div class="tabs">
-    <button data-tab="play" class="active">Play</button>
-    <button data-tab="shop">Shop</button>
-    <button data-tab="inv">Inventory</button>
-    <button data-tab="limited" id="limitedTabBtn" hidden>Limited</button>
-    <button data-tab="risk">High Risk</button>
-    <button data-tab="trade">Trade <span id="tradeBadge"></span></button>
-    <button data-tab="platinum">Platinum</button>
-    <button data-tab="friends">Friends <span id="friendBadge"></span></button>
-    <button data-tab="board">Board</button>
-    <button data-tab="quests">Quests <span id="questBadge"></span></button>
-    <button data-tab="level">Level <span id="levelBadge"></span></button>
-    <button data-tab="leaders">Leaderboard</button>
-    <button data-tab="maker" id="makerTabBtn" hidden>Level Maker</button>
-    <button data-tab="weekly" id="weeklyTabBtn" hidden>Weekly Shop</button>
+  <div id="help" hidden>WASD / arrows: move. E: swing (if a jab is aimed at you during the red warning and you are facing the attacker, your swing counters it early), Q: jab. R/T (or your custom keys): standard abilities. SHIFT: dedicated Shift ability. Defeat red-named enemies for points and XP. Find Power Plaza in Brightwater to buy upgrades and ability packs. Touch: drag to move and tap the action buttons.</div>
+  <div id="banner" hidden></div>
+  <div id="toast" hidden></div>
+  <section id="bossHud" hidden aria-live="polite" aria-label="World boss health">
+    <div class="bossHudTitle"><span>☠ WORLD BOSS</span><b id="bossName">Worldbreaker</b></div>
+    <div class="bossHudTrack"><div id="bossHealthFill"></div></div>
+    <div class="bossHudMeta"><span id="bossHealthText">0 / 0</span><span>All players can join</span></div>
+  </section>
+  <section id="deathScreen" hidden role="dialog" aria-modal="true" aria-labelledby="deathTitle">
+    <div class="deathCard">
+      <div class="deathSigil">✦</div>
+      <p class="deathEyebrow">YOU HAVE FALLEN</p>
+      <h2 id="deathTitle">Defeated</h2>
+      <p class="deathCopy">Your teammates can keep fighting, but you cannot attack, move, or earn boss and elite rewards while you're down.</p>
+      <div class="deathTimerPanel">
+        <span>FREE RESPAWN IN</span>
+        <strong id="respawnCountdown">120</strong>
+        <small>seconds</small>
+      </div>
+      <p id="respawnBalance" class="deathBalance">Checking linked Clap Catch balance…</p>
+      <button id="respawnPayBtn" class="primary deathPay" type="button" disabled>Respawn now · 100 Clap Catch points</button>
+      <p id="respawnMessage" class="deathMessage" role="status">Wait 120 seconds to respawn for free.</p>
+    </div>
+  </section>
+  <div id="enterPrompt" hidden>
+    <button id="enterBtn" type="button"><span>Enter Clap Shop</span><kbd>F</kbd></button>
   </div>
+  <div id="enterPowerPrompt" hidden>
+    <button id="enterPowerBtn" type="button"><span>Enter Power Plaza</span><kbd>F</kbd></button>
+  </div>
+  <div id="enterTradingPrompt" hidden>
+    <button id="enterTradingBtn" type="button"><span>Enter Friends & Trading Plaza</span><kbd>F</kbd></button>
+  </div>
+  <div id="enterTraderPrompt" hidden><button id="enterTraderBtn" type="button"><span>Visit the Global Trader</span><kbd>F</kbd></button></div>
 
-  <div id="eventBanner" class="eventBanner" hidden></div>
+  <!-- inside the shop -->
+  <section id="shop" hidden role="dialog" aria-modal="true" aria-label="Clap Shop">
+    <div class="shopRoom">
+      <header>
+        <div><h2>Clap Shop</h2><p class="muted">Skins and accessories from Clap Catch</p></div>
+        <button id="shopClose" type="button">Leave shop <kbd>Esc</kbd></button>
+      </header>
+      <div id="shopLink"></div>
+      <nav class="tabs" id="shopTabs" role="tablist">
+        <button type="button" data-tab="weekly" class="on" role="tab">Weekly shop</button>
+        <button type="button" data-tab="packs" role="tab">Skin packs</button>
+        <button type="button" data-tab="wardrobe" role="tab">Wardrobe</button>
+      </nav>
+      <div id="shopBody"></div>
+    </div>
+  </section>
 
-  <div id="tab-limited" class="tab" hidden><div id="limitedBox"></div></div>
-  <div id="tab-announce" class="tab" hidden><div id="announceBox"></div></div>
+  <!-- Friends and trading in Stonebridge -->
+  <section id="tradingShop" hidden role="dialog" aria-modal="true" aria-label="Friends and Trading Plaza">
+    <div class="shopRoom socialRoom">
+      <header>
+        <div><h2>Friends & Trading Plaza</h2><p class="muted">Stonebridge · make friends and exchange collectibles</p></div>
+        <div class="socialHeaderActions"><button id="socialRefresh" type="button">Refresh</button><button id="socialClose" type="button">Leave plaza <kbd>Esc</kbd></button></div>
+      </header>
+      <div class="socialBalance" id="socialBalance">Loading inventory…</div>
+      <nav class="tabs" id="socialTabs" role="tablist">
+        <button type="button" data-social-tab="friends" class="on" role="tab">Friends</button>
+        <button type="button" data-social-tab="trading" role="tab">Trading</button>
+      </nav>
+      <div id="socialBody"></div>
+      <p id="socialMessage" class="socialMessage" role="status"></p>
+    </div>
+  </section>
 
-  <div id="tab-play" class="tab">
-    <div id="miniCard" class="card miniCard"></div>
-    <div class="modes">
-      <div class="mode card" data-mode="casual">
-        <h3>🎉 Original / Casual</h3>
-        <p>The classic game. The winner of each round adds or removes any rule (passive or ability), and everyone gets the room's abilities. No points.</p>
-      </div>
-      <div class="mode card" data-mode="competitive">
-        <h3>🏆 Competitive</h3>
-        <p>Bring your own 3 equipped abilities. The winner can only add or remove <b>passive</b> rules. Win a <b>matchmade</b> game for <b>+25 points</b>, 2nd gets 20, 3rd 15, 4th 10, the rest 5.</p>
-      </div>
-      <div class="mode card" data-mode="story">
-        <h3>📖 Story</h3>
-        <p>10 levels with new moves you won't find anywhere else. Beat a level for the first time for <b>+20 points</b>. Beat the boss to unlock new packs.</p>
-      </div>
-      <div class="mode card" data-mode="grind">
-        <h3>🤖 Bot Grind</h3>
-        <p>Just you against 2 bots, as often as you like. Easy +5, Medium +10, Hard +20, Super Hard +40 for each win.</p>
-      </div>
+  <!-- separate-city upgrade and ability shop -->
+  <section id="powerShop" hidden role="dialog" aria-modal="true" aria-label="Power Plaza">
+    <div class="shopRoom powerRoom">
+      <header>
+        <div><h2>Power Plaza</h2><p class="muted">Brightwater · upgrades and Open World ability packs</p></div>
+        <button id="powerClose" type="button">Leave Power Plaza <kbd>Esc</kbd></button>
+      </header>
+      <div class="powerBalance" id="powerBalance">0 points available</div>
+      <nav class="tabs" id="powerTabs" role="tablist">
+        <button type="button" data-power-tab="upgrades" class="on" role="tab">Upgrades</button>
+        <button type="button" data-power-tab="packs" role="tab">Ability packs</button>
+        <button type="button" data-power-tab="loadout" role="tab">Loadout & keys</button>
+      </nav>
+      <div id="powerBody"></div>
+      <p id="powerMessage" class="powerMessage" role="status"></p>
     </div>
-    <div id="lvFeedCard" class="card lvFeed" hidden></div>
-    <div id="storyBox" class="card" hidden>
-      <h3 style="margin-top:0">📖 Story</h3>
-      <div class="muted small" style="margin-bottom:8px">Someone stole your full power and gave it to the boss. Win it back, one level at a time.</div>
-      <div id="storyLevels" class="storyLevels"></div>
+  </section>
+
+  <section id="globalTrader" hidden role="dialog" aria-modal="true" aria-label="Global Trader">
+    <div class="shopRoom powerRoom">
+      <header><div><h2>🧳 Global Trader</h2><p class="muted">A wandering merchant · 10,000 points per pack</p></div><button id="traderClose" type="button">Leave <kbd>Esc</kbd></button></header>
+      <div id="traderBody"></div><p id="traderMessage" class="powerMessage" role="status"></p>
     </div>
-    <div id="grindBox" class="card" hidden>
-      <h3 style="margin-top:0">🤖 Bot Grind</h3>
-      <div class="muted small" style="margin-bottom:8px">You against 2 bots with your equipped abilities. Win a round for points, then press Start for another.</div>
-      <div class="grindBtns">
-        <button type="button" data-grind="E">2x Easy<br><b>+5</b> a win</button>
-        <button type="button" data-grind="M">2x Medium<br><b>+10</b> a win</button>
-        <button type="button" data-grind="H">2x Hard<br><b>+20</b> a win</button>
-        <button type="button" data-grind="S" class="superBtn">2x Super Hard<br><b>+40</b> a win</button>
+  </section>
+
+  <!-- link a Clap Catch account (from the shop, or offered once when you sign in with a Clap Catch username) -->
+  <div id="linkModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Link Clap Catch">
+    <div class="card">
+      <h2>Link your Clap Catch account</h2>
+      <p class="sub">This brings your Clap Catch skins and accessories into Open World once. Normal purchases and outfit changes stay separate, but accepted skin and accessory trades in Friends & Trading Plaza update both games. Both players must link their Clap Catch accounts before trading cosmetics.</p>
+      <div id="lmDirect" hidden><p class="sub">You're signed in with your Clap Catch account, so there's nothing to type.</p></div>
+      <div id="lmFields">
+        <label>Clap Catch username<input id="lmUser" type="text" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label>Clap Catch password<input id="lmPass" type="password" autocomplete="off"></label>
       </div>
-    </div>
-    <div id="loadoutSummary" class="card small"></div>
-    <div id="matchBox" class="card">
-      <button id="matchBtn" class="big">🗺️ Play competitive new <span class="small">(maps + voting · 2x points)</span></button>
-      <button id="matchOldBtn" class="big thin secondary">Play original mode <span class="small">without maps or the new changes · 2x points</span></button>
-      <div id="teamNote" class="small" style="color:#ffd27a;margin-bottom:6px"></div>
-      <div class="muted small" data-u3="Plays with whoever's online. The new mode votes on a map and the rules (bots or not) before every round; the original doesn't. If nobody joins within 25 seconds, bots fill the empty spots.">Puts you in a room with other players. If nobody else is online after 25 seconds, 4 bots join so you can still play for points. Most bots are medium; hard ones are rare (10%), easy ones 25%.</div>
-    </div>
-    <div class="card" id="privateBox">
-      <div id="privateLock" class="muted"></div>
-      <div id="privateWarn" class="warn">⚠️ <b>Private Competitive rooms don't give points.</b> Otherwise people could farm points with alt accounts. Use <b>Find a match</b> to earn points.</div>
+      <p id="lmErr" class="err" role="alert"></p>
       <div class="row">
-        <input id="roomCode" placeholder="Room code (e.g. 7B)" maxlength="10">
-        <button id="joinBtn">Join room</button>
-      </div>
-      <div class="muted small" style="margin-top:8px" data-u3="Share the code with your friends. Playing alone? Press Start and 3 bots join.">Everyone types the same code. Casual and Competitive rooms are separate. Alone? Press Start in the room and 3 bots join.</div>
-    </div>
-  </div>
-
-  <div id="tab-shop" class="tab" hidden>
-    <h3>Ability packs</h3>
-    <div id="abilityPacks" class="packs"></div>
-    <h3>Skin packs</h3>
-    <div id="skinPacks" class="packs"></div>
-  </div>
-
-  <div id="tab-inv" class="tab" hidden>
-    <h3>Abilities <span class="muted small">equip up to 3 for Competitive (keys J, K, L)</span></h3>
-    <div id="invAbilities"></div>
-    <h3>Skins</h3>
-    <div id="invSkins" class="skinGrid"></div>
-    <div id="invTags"></div>
-    <div id="invAccWrap" hidden><h3>Accessories</h3><div id="invAcc"></div></div>
-  </div>
-
-  <div id="tab-risk" class="tab" hidden>
-    <div class="warn">🎲 <b>High risk, high reward.</b> Everyone pays the stake when the game starts. One round, Competitive rules with your equipped abilities, no bots. <b>The winner takes the whole pot.</b> Leave or lose and your stake is gone. Tie = everyone gets it back. Getting people out still gives +5 each.</div>
-    <div class="card">
-      <h3 style="margin-top:0">Make a game</h3>
-      <div class="row"><label class="muted">Stake ⭐</label><input id="riskStake" type="number" min="5" value="20" style="max-width:140px"><button type="button" id="riskCreateBtn">Create High Risk game</button></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">Open games</h3><div id="riskGames"></div></div>
-  </div>
-
-  <div id="tab-platinum" class="tab" hidden>
-    <div class="card platHead">
-      <h2 style="margin:0">💎 Platinum</h2>
-      <div>Risk one copy of an ability: <b>10% chance</b> it becomes its <b style="color:#b9f2ff">Platinum</b> version (a better one, yours forever),
-        <b>90% chance it's gone forever</b>. Only one copy is risked at a time, so extras are the safest to try with.
-        <b>🛡️ Insurance (⭐ 1,500):</b> if it doesn't work, you keep the ability.</div>
-    </div>
-    <div id="platList" class="platList"></div>
-    <div class="card platHead diaHead">
-      <h2 style="margin:0">🔷 Diamond</h2>
-      <div>Risk one <b style="color:#b9f2ff">Platinum</b> ability: <b>20% chance</b> it becomes <b style="color:#7df9ff">Diamond</b>,
-        <b>80% chance it stops being Platinum</b> (you get the normal ability back). Platinum abilities with their own special power can be used
-        <b>twice a game</b> as Diamond. The ones that were already "2 uses each round" get <b>something new</b> as Diamond. Any ability with 2 uses needs <b>2 passes</b> between them.
-        <b>🛡️ Insurance (⭐ 3,000):</b> if it doesn't work, it stays Platinum.</div>
-    </div>
-    <div id="diaList" class="platList"></div>
-  </div>
-
-<div id="tab-maker" class="tab" hidden><div id="makerModal" class="card makerBox">
-  <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">Level Maker</h2><div class="muted small">Make your own levels, share them with a code, and play everyone else's. Unlocked by beating World 4.</div></div>
-      <div class="row"><button type="button" class="secondary" id="mkTourBtn">📖 Tutorial</button><label class="chk small"><input type="checkbox" id="mkDimFx"> Dim flashes</label></div></div>
-  <div class="makerTabs"><button type="button" data-mk="make" class="active">Make</button><button type="button" data-mk="browse">Play levels</button><button type="button" data-mk="mine">My levels</button></div>
-  <div data-mkpane="make">
-    <div class="row mkDraftRow"><b>Your level</b> <select id="mkDraftSel"></select>
-      <button type="button" id="mkNewBtn">New level · 150</button><button type="button" class="secondary" id="mkSaveBtn">Save</button><button type="button" class="secondary" id="mkDraftDel">Delete</button>
-      <span class="muted small" id="mkSaveState"></span></div>
-    <div id="mkLocked" class="card mkEnemy" hidden><b>Making a level costs 150 points.</b> <span class="muted small">Press "New level" to start one. Editing it, playing it, sharing its code and publishing it are all free after that. You can keep 10 levels. New here? Press <b>📖 Tutorial</b> to see how everything works first.</span></div>
-    <div id="mkEditor">
-    <div class="mkModes"><button type="button" data-mkmode="build" class="active">Build your own</button><button type="button" data-mkmode="quick">Quick level</button></div>
-    <div id="mkBuild">
-      <div class="mkBar">
-        <div class="mkTools">
-          <button type="button" data-tool="select" class="active" title="Select (V): click a dot, enemy or shape to change it, drag to move it. Right-click an enemy for its menu.">⬚ Select</button>
-          <button type="button" data-tool="dot" title="Dots (D): click to add a dot the player can stand on">● Dot</button>
-          <button type="button" data-tool="arrow" title="Arrows (A): click a dot, then the dot W should take you to">➜ Arrow</button>
-          <button type="button" data-tool="enemy" title="Enemies (E): click empty space to add one">■ Enemy</button>
-          <button type="button" data-tool="shape" title="Shapes (H): click to add a triangle, square or circle">▲ Shape</button>
-          <button type="button" data-tool="erase" title="Erase (X): click a dot, enemy, shape or stop to remove it">✕ Erase</button>
-        </div>
-        <div class="mkTools">
-          <button type="button" class="secondary" id="arLevelBtn" title="Name, how to win, lives, ball speed, background">⚙ Level settings</button>
-          <label class="chk small" title="Show where enemies and shapes move (only here in the editor)"><input type="checkbox" id="arShowPaths" checked> Paths</label>
-          <button type="button" class="ghost small" id="arClear" title="Empty the phase you're editing">Clear phase</button>
-        </div>
-      </div>
-      <div class="muted small" id="arHelp"></div>
-      <div id="arMode" class="arMode" hidden><span id="arModeText"></span><button type="button" id="arModeDone">Done</button></div>
-      <div class="mkStage">
-        <div class="mkCanvasWrap"><canvas id="arCanvas" width="960" height="640"></canvas><div id="arMenu" class="arMenu" hidden></div></div>
-        <aside id="arPanel" class="arPanel"></aside>
-      </div>
-      <div class="mkTimeline">
-        <div class="row" style="justify-content:space-between"><div><b>Timeline</b> <span class="muted small" id="tlInfo"></span> <span class="muted small" id="arPhLabel"></span></div>
-          <div class="row"><button type="button" class="secondary" id="tlAddPhase">+ Phase</button><button type="button" class="secondary" id="tlDelPhase">Delete this phase</button></div></div>
-        <canvas id="tlCanvas" width="960" height="286"></canvas>
-        <div class="muted small">Click a phase to edit it, drag its right edge to change its length. On the other rows, click to add, drag to move, click to change. Shapes row: select a shape first.</div>
-        <div id="tlBox" class="card mkEnemy" hidden></div>
-      </div>
-    </div>
-    <div id="mkQuick" hidden>
-    <div class="makerGrid">
-      <label>Name <input id="mkName" maxlength="24" placeholder="My level"></label>
-      <label>Kind <select id="mkType"><option value="dodge">Dodge waves</option><option value="catch">Catch in a row</option><option value="boss">Boss fight</option></select></label>
-      <label>Lanes <b id="mkLanesV"></b><input id="mkLanes" type="range" min="3" max="7" value="5"></label>
-      <label>Ball speed <b id="mkSpeedV"></b><input id="mkSpeed" type="range" min="60" max="140" value="100"></label>
-      <label data-for="dodge boss">Waves <b id="mkWavesV"></b><input id="mkWaves" type="range" min="3" max="40" value="8"></label>
-      <label data-for="dodge boss">Most balls at once <b id="mkBallsV"></b><input id="mkBalls" type="range" min="1" max="5" value="3"></label>
-      <label data-for="catch">Catches in a row <b id="mkNeedV"></b><input id="mkNeed" type="range" min="3" max="20" value="10"></label>
-      <label data-for="boss">Boss hits to win <b id="mkHpV"></b><input id="mkHp" type="range" min="2" max="15" value="5"></label>
-    </div>
-    <h3>Ball tricks <span class="muted small">(how often, 0-100%)</span></h3>
-    <div class="makerGrid" id="mkMods"></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="mkInv"> Flip the controls now and then</label><label class="chk"><input type="checkbox" id="mkDel"> Delete lanes now and then</label></div>
-    </div>
-    <div class="row"><input id="mkCode" readonly><button type="button" class="secondary" id="mkCopy">Copy code</button></div>
-    <div class="row"><button type="button" id="mkPlay">Play it</button><button type="button" class="secondary" id="mkPublish">Publish</button><span class="muted small" id="mkSlots"></span></div>
-    </div>
-  </div>
-  <div data-mkpane="browse" hidden>
-    <div class="row"><input id="mkPlayCode" placeholder="Paste a level code (CC4-…)"><button type="button" class="secondary" id="mkPasteBtn">Paste</button><button type="button" id="mkPlayCodeBtn">Play</button></div>
-    <h3>⭐ Admin's choice</h3><div id="mkPicks" class="mkList"></div>
-    <h3>Most liked <span class="muted small">(top 20)</span></h3><div id="mkTop" class="mkList"></div>
-    <h3>Newest <span class="muted small">(last 50)</span></h3><div id="mkNew" class="mkList"></div>
-    <div class="muted small">This list updates every 10 minutes. Levels nobody plays for 30 days are removed.</div>
-  </div>
-  <div data-mkpane="mine" hidden><div id="mkMine" class="mkList"></div></div>
-</div></div>
-  <div id="tab-weekly" class="tab" hidden>
-    <div class="card">
-      <h2 style="margin:0">Weekly Shop</h2>
-      <div class="small">Three accessories, the same for everyone. New ones every Monday at 9am (Canberra time). <span class="muted" id="weeklyReset"></span></div>
-    </div>
-    <div id="weeklyItems" class="weeklyGrid"></div>
-    <div class="card" id="weeklyPoolCard">
-      <b>Refresh early</b>
-      <div class="small muted">Everyone's points go into one pool. When it reaches <span id="weeklyTarget"></span>, the shop refreshes for everyone.</div>
-      <div class="poolBar"><div id="weeklyPoolFill"></div></div>
-      <div class="row"><span id="weeklyPoolText" class="small"></span>
-        <input id="weeklyChipN" type="number" min="10" step="10" value="50" style="max-width:110px"><button type="button" id="weeklyChipBtn">Put points in</button></div>
-    </div>
-  </div>
-
-  <div id="tab-quests" class="tab" hidden>
-    <div class="card platHead">
-      <h2 style="margin:0">🎯 Daily Quests</h2>
-      <div>4 new quests every day. Finish one, then press <b>Claim</b> to get the points. <span class="muted" id="questReset"></span></div>
-    </div>
-    <div id="questList" class="questList"></div>
-  </div>
-
-  <div id="tab-level" class="tab" hidden><div id="levelBox"></div><div id="unlockRoad"></div></div>
-  <div id="tab-locked" class="tab" hidden><div id="lockedBox"></div></div>
-
-  <div id="tab-friends" class="tab" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">Add a friend</h3>
-      <div class="row"><input id="friendUser" placeholder="Their username" maxlength="16"><button type="button" id="friendAddBtn">Send request</button></div>
-      <div class="muted small" style="margin-top:8px" data-u3="Friends can join each other's games, including matchmade ones.">Friends can join each other's games, even matchmade ones. In a matchmade game, if everyone there came in through a friend,
-        the game waits for someone who isn't a friend, or for bots after 25 seconds. That keeps points fair.</div>
-    </div>
-    <div class="card" id="friendInCard" hidden><h3 style="margin-top:0">Friend requests</h3><div id="friendIn"></div></div>
-    <div class="card"><h3 style="margin-top:0">Your friends</h3><div id="friendList"></div></div>
-    <div class="card" id="friendOutCard" hidden><h3 style="margin-top:0">Requests you sent</h3><div id="friendOut"></div></div>
-  </div>
-
-  <div id="tab-leaders" class="tab" hidden>
-    <div class="card"><h2 style="margin:0">Leaderboard</h2>
-      <div class="muted small">The top 10 players. Updates every 10 minutes. Everyone on a board at midnight (Canberra time) gets a free pack in the Shop for the next day (one for each board you're number 1 on, if that's more).</div>
-      <div id="lbNote" class="small" style="margin-top:6px"></div></div>
-    <div id="lbGrid" class="lbGrid"></div>
-  </div>
-  <div id="tab-board" class="tab" hidden>
-    <div class="card boardHead">
-      <h2 style="margin:0">🎟️ The Board</h2>
-      <div>Buy slots for <b>⭐ 100</b> each, as many as you like. When all <b>100</b> slots are full:
-        <b>1 random slot wins a random limited pack</b> 🏆 and <b>the other 99 each get a random 50-point ability pack</b>. Packs open by themselves.</div>
-      <div class="boardProgress"><div id="boardBar"></div><span id="boardCount">0 / 100</span></div>
-      <div class="row"><label class="muted">Slots</label><input id="boardN" type="number" min="1" value="1" style="max-width:110px">
-        <button type="button" id="boardBuyBtn">Buy</button><span id="boardMine" class="muted"></span></div>
-    </div>
-    <div id="boardGrid" class="boardGrid"></div>
-    <div id="boardLast" class="card small"></div>
-    <div class="card poolCard">
-      <h2 style="margin:0">🏦 Daily Pool</h2>
-      <div>Put in as many points as you like. At <b>midnight</b> (Canberra time) <b>one player wins the whole pool</b>,
-        <b>plus a bonus ⭐ 1,000</b>, and <b>everyone else gets half of what they put in back</b>. The more you put in, the better your chance.</div>
-      <div class="poolNums"><div><div class="poolBig" id="poolTotal">⭐ 0</div><div class="muted small" id="poolTotalNote">the winner gets</div></div>
-        <div><div class="poolBig" id="poolPlayers">0</div><div class="muted small">players</div></div>
-        <div><div class="poolBig" id="poolMine">⭐ 0</div><div class="muted small" id="poolChance">you put in</div></div></div>
-      <div class="row"><label class="muted">Points</label><input id="poolN" type="number" min="10" value="50" style="max-width:120px">
-        <button type="button" id="poolAddBtn">Put in</button><span id="poolDraw" class="muted small"></span></div>
-      <ol id="poolTop" class="lbList"></ol>
-      <div id="poolLast" class="muted small"></div>
-    </div>
-  </div>
-
-  <div id="tab-trade" class="tab" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">New trade</h3>
-      <div class="row"><input id="tradeUser" placeholder="Their username" maxlength="16"><button id="findBtn">Find</button></div>
-      <div id="tradeForm"></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">Requests for you</h3><div id="incomingTrades"></div></div>
-    <div class="card"><h3 style="margin-top:0">Trades you sent</h3><div id="outgoingTrades"></div></div>
-  </div>
-</div>
-
-<!-- ================= GAME ================= -->
-
-
-<div id="miniScreen" hidden>
-  <div id="miniBar">
-    <button type="button" id="miniLeave" class="ghost">← Leave</button>
-    <span id="miniLabel"></span>
-    <span id="miniPoints" class="points"></span>
-  </div>
-  <div id="miniStage">
-    <canvas id="mc" width="960" height="640"></canvas>
-    <div id="clickerUI" hidden>
-      <div class="clickMain">
-        <div class="clickCount"><b id="clickSq">0</b><span> squares</span></div>
-        <div class="muted small" id="clickRates"></div>
-        <button type="button" id="clickBtn" aria-label="Click for squares"></button>
-        <div class="muted small" id="clickRank"></div>
-      </div>
-      <div class="clickSide">
-        <h3>Upgrades</h3><div id="clickShop"></div>
-        <h3>Top squares <span class="muted small" id="clickTopNote"></span></h3><ol id="clickTop" class="lbList"></ol>
-        <div class="muted small" id="clickEnds"></div>
-      </div>
-    </div>
-    <div id="miniOverlay" hidden><div class="box" id="miniOverlayBox"></div></div>
-  </div>
-  <div id="miniHelp" class="muted small"></div>
-</div>
-
-<div id="game" hidden>
-  <div id="bar">
-    <button id="leaveBtn" class="ghost">← Leave</button>
-    <span id="roomLabel"></span>
-    <span id="gamePoints" class="points"></span>
-    <button id="startBtn">Start new round</button>
-    <button id="removeBotsBtn" style="display:none;background:#555">Remove bots</button>
-    <button id="voteBotsBtn" style="display:none">🤖 Vote: add bots</button>
-    <button type="button" id="gameKeysBtn" class="ghost" onclick="openKeys()">⌨️ Keys</button>
-  </div>
-  <div id="cWrap"><canvas id="c" width="960" height="640"></canvas><div id="votePanel" hidden></div></div>
-  <div id="controls">
-    <b>Holding the ball:</b> aim with <kbd>mouse</kbd> or <kbd>A</kbd>/<kbd>D</kbd> · hold <kbd>Space</kbd> to charge, let go early to fake<br>
-    <b>Everyone else:</b> <kbd>B</kbd> clap · <kbd>Space</kbd> catch · <b>Abilities:</b> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> (stolen extras: <kbd>U</kbd> <kbd>I</kbd> <kbd>O</kbd>) · <kbd>Esc</kbd> cancel picking<br>
-    <kbd>G</kbd><kbd>G</kbd><kbd>G</kbd> = take yourself out, any time (if you've double-forced the holder, they can't pass to you, so they're out too)
-  </div>
-  <div id="panels">
-    <div class="panel"><h3>Your abilities</h3><div id="abilBox"></div></div>
-    <div class="panel"><h3>Room rules</h3><div id="rulesBox"></div></div>
-  </div>
-  <div id="logRow">
-    <div id="log"></div>
-    <div id="chatBox">
-      <div id="chatMsgs"></div>
-      <div class="row"><input id="chatIn" maxlength="120" placeholder="Chat (Enter to send)" autocomplete="off"><button type="button" id="chatSend">Send</button></div>
-    </div>
-  </div>
-</div>
-
-<!-- ================= POPUPS ================= -->
-<div id="rulePanel"><div class="box">
-  <h2 id="rulePanelTitle" style="margin-top:0">🏆 You won! Add <u>or</u> remove one rule</h2>
-  <div class="cols">
-    <div class="col"><h3>➕ Add</h3><div id="addList"></div></div>
-    <div class="col"><h3>➖ Remove</h3><div id="remList"></div></div>
-  </div>
-  <button id="skipRule" style="text-align:center;background:#444;margin-top:12px">Skip (no change)</button>
-</div></div>
-
-<div id="rollModal"><div class="box center">
-  <h2 id="rollTitle"></h2>
-  <div id="rollBox"></div>
-  <button id="rollClose" hidden>Nice!</button>
-</div></div>
-
-<div id="tutModal"><div class="box tutBox">
-  <h2 id="tutTitle"></h2>
-  <canvas id="tutCanvas" width="480" height="260"></canvas>
-  <div id="tutText"></div>
-  <div id="tutDots"></div>
-  <div class="row tutNav"><button id="tutBack" class="secondary">← Back</button><button id="tutNext">Next →</button></div>
-</div></div>
-
-<!-- skipping the World 4 boss -->
-<div id="wussModal" class="modal"><div class="box wussBox">
-  <h2 style="margin-top:0">Skip level 40?</h2>
-  <p>You'll unlock the Level Maker and the World 4 daily quests without beating the boss.</p>
-  <p class="warn">But you get the <span class="wussTag">WUSS</span> tag, <b>forever</b>. It shows next to your name in every game, on the leaderboards and to your friends. It can't be traded or taken off, even if you beat the boss later.</p>
-  <div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="wussNo">No, I'll beat it</button><button type="button" id="wussYes" class="danger">Skip it. I'm a wuss</button></div>
-</div></div>
-<div id="wussScene"><canvas id="wussCanvas" width="960" height="640"></canvas><button type="button" class="ghost small" id="wussSkipScene">Skip scene (Esc)</button></div>
-
-<div id="adminPanel"><div class="box">
-  <div class="row" style="justify-content:space-between"><h2 style="margin:0">🛠️ Admin</h2><button type="button" id="adminClose" class="ghost">Close (P)</button></div>
-  <div class="adminWrap">
-  <nav class="adminSide">
-    <button type="button" data-atab="main" id="mainTabBtn" class="active">Main</button>
-    <button type="button" data-atab="ann" id="annTabBtn" hidden>Announcements</button>
-    <button type="button" data-atab="og" id="ogTabBtn" hidden>OG skins</button>
-    <button type="button" data-atab="stats" id="statsTabBtn" hidden>📊 Stats</button>
-    <button type="button" data-atab="packs" id="packsTabBtn" hidden>🎨 Skin packs</button>
-    <button type="button" data-atab="prices" id="pricesTabBtn" hidden>🏷️ Shop prices</button>
-    <button type="button" data-atab="tags" id="tagsTabBtn" hidden>🔖 Tags</button>
-    <button type="button" data-atab="wheel" id="wheelTabBtn" hidden>🎡 Wheel</button>
-    <button type="button" data-atab="you" id="youTabBtn" hidden>You</button>
-    <button type="button" data-atab="log" id="logTabBtn" hidden>📜 Admin log</button>
-    <button type="button" data-atab="admins" id="adminsTabBtn" hidden>👑 Admins</button>
-  </nav>
-  <div class="adminMain">
-  <div class="adminPane" data-apane="main">
-  <div class="card" id="adminMiniCard" hidden>
-    <h3 style="margin-top:0">🎮 Daily minigame</h3>
-    <div id="adminMiniNow" class="small"></div>
-    <div class="row"><select id="adminMiniPick"></select><button type="button" id="adminMiniSet">Make it tomorrow's</button><button type="button" class="danger" id="adminMiniNowBtn" hidden>Switch to it now</button><button type="button" class="secondary" id="adminMiniCancel" hidden>Cancel</button></div>
-    <div class="muted small">It changes at midnight (Canberra time). Picking one makes the list jump to it tomorrow and carry on in order from there. You can cancel it any time before midnight.</div>
-    <div class="muted small" id="adminMiniNowNote" hidden><b>Switch to it now</b> changes today's minigame straight away. Every game of the old one stops, and nobody gets points for it (an Idle Clicker's squares are wiped and nobody wins it today). The list carries on in order from the new one.</div>
-    <div class="row" id="adminMiniOffRow" style="margin-top:8px" hidden><button type="button" class="secondary" id="adminMiniOff">Turn the daily minigame off</button></div>
-    <div id="adminMiniOffNote" class="small" style="color:#ffb86b"></div>
-    <div id="adminMiniOwner" hidden style="margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:10px">
-      <div class="small"><b>2nd minigame today</b> <span class="muted">(on top of today's, until midnight)</span>: <span id="adminExtraNow">none</span></div>
-      <div class="row"><select id="adminExtraPick"></select><button type="button" id="adminExtraSet">Add it</button><button type="button" class="secondary" id="adminExtraOff" hidden>Take it away</button></div>
-      <div class="small" style="margin-top:8px"><b>🐉 Ultra Boss run</b> <span class="muted">(any time: 5 minutes to get in, then 10 minutes)</span>: <span id="adminUltraNow">not running</span></div>
-      <div class="row"><button type="button" id="adminUltraRun">Run the Ultra Boss now</button><button type="button" class="danger" id="adminUltraStop" hidden>Stop it</button></div>
-    </div>
-  </div>
-  <div class="card" id="adminUpdateCard" hidden>
-    <h3 style="margin-top:0">New update</h3>
-    <div class="muted small">Switches on everything in the new update for everyone. It's a one-time switch: it can't be turned off again.</div>
-    <div class="row"><button type="button" id="adminUpdateBtn">Switch on the update</button></div>
-  </div>
-  <div class="card" id="adminCreatorCard" hidden>
-    <h3 style="margin-top:0">Creator Pack skins</h3>
-    <div class="muted small">Upload a picture for each skin (PNG or JPG). It's shrunk to fit the character. Players who beat World 3 can roll them.</div>
-    <div id="adminCreatorRows"></div>
-  </div>
-  <div class="card" id="adminLuckyCard" hidden>
-    <h3 style="margin-top:0">🍀 Lucky next spin</h3>
-    <div class="muted small">Their next ability or skin pack gives the rarest item in it. They aren't told.<span id="adminLuckyLimit"></span></div>
-    <div class="row"><input id="adminLuckyUser" placeholder="Username" maxlength="16"><button type="button" id="adminLuckyBtn">Give lucky spin</button></div>
-    <div id="adminLuckyList" class="small"></div>
-  </div>
-  <div class="card" id="adminNearCard" hidden>
-    <h3 style="margin-top:0">🎯 Near miss next spin</h3>
-    <div class="muted small">On their next pack, the rarest item in it lands right next to theirs (one side, or both sides for a double).
-      Whatever they actually get is still rolled normally (or the rarest, if they also have a lucky spin). They aren't told.
-      <span id="adminNearAllNote" hidden>"Everything else is the best item" (just you and kythor): every other item on the spinning strip is the rarest one.</span></div>
-    <div class="row"><input id="adminNearUser" placeholder="Username" maxlength="16">
-      <select id="adminNearLevel"><option value="1">Near miss</option><option value="2">Double near miss</option><option value="3" id="adminNearAll" hidden>Everything else is the best item</option></select>
-      <button type="button" id="adminNearBtn">Set</button></div>
-    <div id="adminNearList" class="small"></div>
-  </div>
-  <div class="card" id="adminEventCard" hidden>
-    <h3 style="margin-top:0">⏳ Limited-time events</h3>
-    <div class="muted small">One at a time. It switches itself off when the timer runs out. Trading is free while any event is on.</div>
-    <div id="adminEventNow" class="small" style="margin:6px 0"></div>
-    <div class="row">
-      <select id="adminEventId"></select>
-      <input id="adminEventMins" type="number" min="1" value="60" style="max-width:110px">
-      <select id="adminEventUnit"><option value="1">minutes</option><option value="60" selected>hours</option><option value="1440">days</option></select>
-      <button type="button" id="adminEventBtn">Start event</button>
-      <button type="button" id="adminEventStop" class="secondary">Stop</button>
-    </div>
-  </div>
-  <div class="card" id="adminSettingsCard" hidden>
-    <h3 style="margin-top:0">⚙️ Game settings</h3>
-    <div class="row" style="justify-content:space-between">
-      <div><b>Anti-teaming</b><div class="muted small">Same people in 3 matchmade games in a row → kept apart for the next 3.</div></div>
-      <button type="button" id="adminTeamBtn">…</button>
-    </div>
-    <div class="row" style="justify-content:space-between;margin-top:12px">
-      <div><b>Story World 2</b><div class="muted small">Levels 11-20 (the Shadow League). Off until you switch it on. Players need to beat level 10 first.</div></div>
-      <button type="button" id="adminWorld2Btn">…</button>
-    </div>
-    <div id="adminWorld34" hidden>
-      <div class="row" id="adminWorld3Row" hidden style="justify-content:space-between;margin-top:12px">
-        <div><b>Story World 3</b><div class="muted small">Levels 21-30 (the Founder). On unless you switch it off. Switching it off also hides World 4.</div></div>
-        <button type="button" id="adminWorld3Btn">…</button>
-      </div>
-      <div class="row" id="adminWorld4Row" hidden style="justify-content:space-between;margin-top:12px">
-        <div><b>Story World 4</b><div class="muted small">Levels 31-40 (you). Off until you switch it on. Beating level 40 unlocks the Level Maker.</div></div>
-        <button type="button" id="adminWorld4Btn">…</button>
+        <button id="lmCancel" type="button">Not now</button>
+        <button id="lmGo" type="button" class="primary">Link and bring my skins</button>
       </div>
     </div>
   </div>
-  <div class="card" id="adminBanCard" hidden>
-    <h3 style="margin-top:0">⛔ Bans (30 minutes)</h3>
-    <div class="row"><input id="adminBanUser" placeholder="Username" maxlength="16"><button type="button" id="adminBanBtn" style="background:#c62828">Ban 30 min</button></div>
-    <div id="adminBanList" class="small"></div>
-  </div>
-  </div>
-  <div class="adminPane" data-apane="ann" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">📢 New announcement</h3>
-      <div class="annKinds">
-        <button type="button" data-annkind="temp" class="active">Temp announcement</button>
-        <button type="button" data-annkind="long" class="secondary">Long announcement</button>
-      </div>
-      <div id="annTempForm">
-        <div class="muted small">Shows at the top of everyone's screen (menus and games) for <b>10 seconds</b>, then goes away by itself.</div>
-        <input id="annTempText" maxlength="200" placeholder="What do you want to tell everyone?" autocomplete="off">
-        <div class="row"><button type="button" id="annTempSend">Send to everyone</button><span id="annTempCount" class="muted small"></span></div>
-      </div>
-      <div id="annLongForm" hidden>
-        <div class="muted small">Adds an <b>Announcements</b> tab for everyone to read, until the timer runs out or you stop it.</div>
-        <input id="annLongTitle" maxlength="60" placeholder="Title" autocomplete="off">
-        <textarea id="annLongText" maxlength="1500" rows="5" placeholder="Write the announcement…"></textarea>
-        <div class="row">
-          <label class="muted">Lasts</label>
-          <input id="annLongMins" type="number" min="1" value="1" style="max-width:110px">
-          <select id="annLongUnit"><option value="1">minutes</option><option value="60" selected>hours</option><option value="1440">days</option></select>
-          <button type="button" id="annLongSend">Publish</button>
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Long announcements up now</h3>
-      <div id="annAdminList" class="small"></div>
-    </div>
-  </div>
-  <div class="adminPane" data-apane="wheel" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">💎 Sure thing</h3>
-      <div class="muted small">That player's <b>next</b> Platinum or Diamond try is guaranteed to work. They aren't told. It's used up after one try.</div>
-      <div class="row" style="margin-top:8px"><input id="sureUser" placeholder="Username" maxlength="16" autocomplete="off"><button type="button" id="sureAddBtn">Guarantee their next one</button></div>
-      <div id="sureList" class="small"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">🎡 Limited pack wheel</h3>
-      <div class="muted small">Add players, then spin. Whoever it lands on gets a guaranteed top-rarity item from their <b>next limited pack</b>. They aren't told.</div>
-      <div class="row" style="margin-top:8px"><input id="wheelUser" placeholder="Username" maxlength="16" autocomplete="off"><button type="button" id="wheelAddBtn">Add to wheel</button><button type="button" class="secondary" id="wheelClearBtn">Clear</button></div>
-      <div id="wheelPlayers" class="wheelChips"></div>
-    </div>
-    <div class="card" style="text-align:center">
-      <div class="wheelWrap"><div class="wheelPtr"></div><canvas id="wheelCanvas" width="360" height="360"></canvas></div>
-      <div class="row" style="justify-content:center;margin-top:10px">
-        <label class="muted">Prize:</label>
-        <select id="wheelMode"><option value="mythical">Mythical (guaranteed)</option><option value="legendary">Legendary (guaranteed)</option></select>
-        <button type="button" id="wheelSpinBtn">🎡 Spin</button>
-      </div>
-      <div id="wheelResult" class="small" style="margin-top:8px"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Waiting for their next limited pack</h3>
-      <div id="wheelPending" class="small"></div>
-    </div>
-  </div>
-  <div class="adminPane" data-apane="stats" hidden>
-    <div class="row" style="justify-content:space-between"><h3 style="margin:0">📊 Stats</h3><button type="button" class="secondary" id="osRefresh">Refresh</button></div>
-    <div class="muted small">Only you can see this. Numbers marked ≈ are counted by the server and are close, not exact: the Cloudflare and Firebase dashboards have the official numbers.</div>
-    <div id="osBody"><div class="muted">Loading…</div></div>
-  </div>
-  <div class="adminPane" data-apane="og" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">OG skins</h3>
-      <div class="muted small">One picture per player. Their "OG skin" quest only shows up once their picture is set. To unlock it they play 50 games, win 10 matchmade Competitive games and pay 1000 points.</div>
-      <div id="adminOgRows"></div>
-    </div>
-  </div>
-  <div class="adminPane" data-apane="admins" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">👑 Make someone an admin</h3>
-      <div class="muted small">Pick a preset to tick the boxes for you, then change anything you like. Hidden tabs (Wheel, You, Admin log, Admins) only show for them after they type H, I, D with the admin panel open (yours stays L, I, O).</div>
-      <div class="row" style="margin-top:8px"><input id="admNewUser" placeholder="Username" maxlength="16"><button type="button" id="admAdd">Make admin</button></div>
-      <div id="admNewBox"></div>
-      <div id="admPresetEdit" class="row small" hidden style="margin-top:6px"><span class="muted">Change a preset to the boxes ticked above:</span><select id="admPresetPick"></select><button type="button" class="secondary small" id="admPresetSave">Save as this preset</button><button type="button" class="ghost small" id="admPresetReset">Reset all presets</button></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">Who has what</h3><div id="admList"></div></div>
-  </div>
-  <div class="adminPane" data-apane="log" hidden>
-    <div class="card">
-      <div class="row" style="justify-content:space-between"><h3 style="margin:0">📜 What admins did (last 6 hours)</h3><button type="button" class="secondary" id="logRefresh">Refresh</button></div>
-      <div class="muted small">Every admin action, newest first. 🚨 = the detector took someone's powers away.</div>
-      <div id="logList" class="small" style="margin-top:6px"></div>
-    </div>
-  </div>
-  <div class="adminPane" data-apane="tags" hidden>
-    <div class="card">
-      <h3 style="margin-top:0">🔖 Make a tag</h3>
-      <div class="muted small">Tags show next to people's names. <b>Tradeable</b>: they choose to wear it and can trade it. <b>Locked on</b>: it shows all the time and can't be taken off or traded. Everyone shows 3 tags at most (WUSS counts). Only bajajhamish can make, give or delete RICH or WUSS tags (or anything that looks like them).</div>
-      <div class="row" style="margin-top:8px"><input id="tagName" placeholder="Tag name" maxlength="14"><input id="tagCol" type="color" value="#ffb300"><select id="tagKind"><option value="trade">Tradeable</option><option value="lock">Locked on (permanent)</option></select><button type="button" id="tagMake">Make tag</button></div>
-      <div id="tagPrev" class="small" style="margin-top:4px"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Give or take a tag</h3>
-      <div class="row"><select id="tagGivePick"></select><input id="tagGiveUser" placeholder="Username" maxlength="16"><button type="button" id="tagGiveBtn">Give</button><button type="button" class="secondary" id="tagTakeBtn">Take one away</button></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">All tags</h3><div id="tagList" class="small"></div></div>
-  </div>
-  <div class="adminPane" data-apane="prices" hidden>
-    <div class="card">
-      <div class="row" style="justify-content:space-between"><h3 style="margin:0">🏷️ Shop prices</h3><button type="button" id="priceSave">Save prices</button></div>
-      <div class="muted small">Leave a box empty for the normal price. Players see new prices straight away (it costs nothing extra).</div>
-      <div id="priceList" class="small" style="margin-top:6px"></div>
-    </div>
-  </div>
-  <div class="adminPane" data-apane="packs" hidden>
-    <div class="card">
-      <h3 style="margin-top:0" id="apHead">🎨 Make a skin pack</h3>
-      <div class="muted small">1 to 5 skins. Each needs a name, a rarity, its chance (all together: 100%) and a picture (shrunk to 128×128). Players buy it with points and see the odds. It isn't in the shop until you press "Put in shop".</div>
-      <div class="row" style="margin-top:8px"><input id="apName" placeholder="Pack name" maxlength="24"><label>Price ⭐ <input id="apCost" type="number" min="1" max="100000" value="150" style="width:90px"></label></div>
-      <div id="apSkins"></div>
-      <div class="row"><button type="button" class="secondary small" id="apAddSkin">+ Add a skin</button><span id="apTotal" class="small"></span></div>
-      <div class="row"><button type="button" id="apSave">Save pack</button><button type="button" class="ghost" id="apNew" hidden>Start a new one instead</button></div>
-    </div>
-    <div class="card"><h3 style="margin-top:0">Packs</h3><div id="apList" class="small"></div></div>
-  </div>
-  <div class="adminPane" data-apane="you" hidden>
-    <div class="card">
-      <div class="row" style="justify-content:space-between"><h3 style="margin:0">The "you" account</h3><button type="button" class="secondary" id="youRefresh">Refresh</button></div>
-      <div class="muted small">Everything here happens as the you account, the normal way, so it all shows on that account.</div>
-      <div id="youStatus" class="small" style="margin-top:6px"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Friends</h3>
-      <div class="row"><input id="youFriendUser" placeholder="Username" maxlength="16"><button type="button" id="youFriendReq">Send request</button><button type="button" class="secondary" id="youFriendForce">Make friends now</button></div>
-      <div id="youFriends" class="small"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Chat</h3>
-      <div class="row"><select id="youChatWith"></select><button type="button" class="secondary" id="youChatLoad">Open</button></div>
-      <div id="youChatList" class="small youChat"></div>
-      <div class="row"><input id="youChatText" placeholder="Message as you" maxlength="200"><button type="button" id="youChatSend">Send</button></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Give the you account</h3>
-      <div class="row"><input id="youGivePts" type="number" min="0" placeholder="Points" style="max-width:120px"><button type="button" id="youGivePtsBtn">Give points</button></div>
-      <div class="row"><select id="youGiveAb"></select><input id="youGiveAbN" type="number" min="1" value="1" style="max-width:80px"><button type="button" id="youGiveAbBtn">Give ability</button></div>
-      <div class="row"><select id="youGiveSk"></select><button type="button" id="youGiveSkBtn">Give skin</button></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">Trades</h3>
-      <div class="muted small">Send a trade from the you account (the normal trade fee comes off its points).</div>
-      <div class="row"><input id="youTradeTo" placeholder="To username" maxlength="16"></div>
-      <div class="row small"><b style="width:44px">Give</b><input id="youTGPts" type="number" min="0" placeholder="Points" style="max-width:90px"><select id="youTGAb"></select><select id="youTGSk"></select></div>
-      <div class="row small"><b style="width:44px">Get</b><input id="youTWPts" type="number" min="0" placeholder="Points" style="max-width:90px"><select id="youTWAb"></select><select id="youTWSk"></select></div>
-      <div class="row"><button type="button" id="youTradeSend">Send trade</button></div>
-      <div id="youTrades" class="small"></div>
-    </div>
-  </div>
-  </div>
-  </div>
-</div></div>
 
-<div id="storyModal"><div class="box center"></div></div>
-<div id="dmModal"><div class="box">
-  <div class="row" style="justify-content:space-between"><h2 style="margin:0" id="dmTitle">💬 Chat</h2><button type="button" class="ghost" id="dmClose">Close</button></div>
-  <div class="muted small" data-u3="Only the last 10 messages are kept.">Only your last 10 messages together are kept. Be nice, bad words get starred out.</div>
-  <div id="dmList"></div>
-  <div class="row"><input id="dmInput" maxlength="120" placeholder="Type a message…" autocomplete="off" style="flex:1"><button type="button" id="dmSend">Send</button></div>
-</div></div>
-<div id="noticeModal"><div class="box center">
-  <h2 style="margin:0">📬 While you were away</h2>
-  <div id="noticeList"></div>
-  <button type="button" id="noticeClose">Got it!</button>
-</div></div>
-<div id="idleBanner"></div>
-<div id="flvModal"><div class="box">
-  <div class="row" style="justify-content:space-between"><h2 id="flvTitle" style="margin:0">🏁 Levels beaten</h2><button type="button" class="ghost" id="flvClose">Close</button></div>
-  <div class="muted small">Level Maker levels they've beaten (the last 50). There's no reward for these, just bragging rights.</div>
-  <div id="flvList" class="mkList"></div>
-</div></div>
-<div id="epiModal"><div class="box">
-  <h2>⚠️ Flashing lights warning</h2>
-  <p>Levels made by players can have <b>flashing lights, flashing colours and screen shaking</b>. These can trigger seizures in people with photosensitive epilepsy.</p>
-  <p class="muted small">If you or anyone in your family has epilepsy or has had a seizure, don't play these levels without checking with a doctor first. Stop playing straight away if you feel dizzy, your vision changes, or your eyes or muscles twitch.</p>
-  <label class="chk"><input type="checkbox" id="epiDim"> Dim flashes (makes flashes much softer in every made level)</label>
-  <div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="epiBack">Back</button><button type="button" id="epiGo">I understand, play</button></div>
-</div></div>
-<div id="newsModal"><div class="box">
-  <h2>What's new</h2>
-  <div id="newsBody">
-    <h3>🗺️ Competitive: maps and voting</h3>
-    <ul>
-      <li><b>Play competitive new</b>: before every round, vote for 1 of 3 maps (Space, Open World, Water, Chaos Lightning, Regular Grounds, Lava, Wheel, Spinnnnnnnn), then on <b>No abilities</b> (80%) and <b>Bots</b> (51%).</li>
-      <li>The winner has 10 seconds to add or remove a passive, and the next vote shows everyone what changed.</li>
-      <li><b>Play original mode</b> is the game without maps. Both give <b>2x points</b>.</li>
-    </ul>
-    <h3>🎮 Minigames</h3>
-    <ul>
-      <li>New: <b>🌋 Floor is Lava</b>, <b>🚦 Red Light Green Light</b> and <b>🔦 Lights Out</b> (hide and seek in the dark: hunters have torches).</li>
-      <li><b>Ultra Boss</b>: 3 lives. <b>King of the Dot</b>: points are shared on the dot, and cubes are solid. <b>Reaction Clap</b>: people only. <b>Dodgeball</b>: you can see yourself again.</li>
-      <li>Join a friend's minigame to <b>watch</b> it, then play the next one together. Some days have a 2nd minigame, and surprise Ultra Boss runs.</li>
-    </ul>
-    <h3>⭐ Bonus Star: 2x points</h3>
-    <ul><li>It can give 2x points from games for 5 minutes, 10 minutes, or (rarely) an hour.</li></ul>
-    <h3>🧱 Level Maker: shapes for one phase</h3>
-    <ul><li>A shape can show in one phase or every phase (<b>Shows in</b>). Old levels are unchanged.</li></ul>
-    <h3>🎮 3 new daily minigames (last update)</h3>
-    <ul>
-      <li><b>⚡ Reaction Clap</b>: people only (needs 2 players). Wait for CLAP! and press Space faster than everyone. Fake words like CLAM! catch you out.</li>
-      <li><b>🧠 Memory Lanes</b>: dots light up one by one; click them in the same order. One more each round. Last one standing wins.</li>
-      <li><b>👑 King of the Dot</b>: stand on the gold dot to score (shared if others are on it). Cubes are solid: Shift dashes and shoves people off it.</li>
-      <li><b>Ultra Boss</b> has a dash now too: press <b>Shift</b> while moving (10 seconds to recharge).</li>
-    </ul>
-    <h3>🔖 Tags</h3>
-    <ul><li>Admins can give out tags that show next to your name. Some can be traded, some stay on for good. You show 3 at most: pick which ones in your Inventory.</li></ul>
-    <h3>🛠️ Level Maker: hop levels and flipped controls</h3>
-    <ul>
-      <li>New <b>Moving</b> setting: W A S D hop to the nearest dot in that direction (no arrows needed).</li>
-      <li>A new <b>Controls</b> row on the timeline flips the controls for a while.</li>
-      <li>Shapes that block balls now stop exactly the ball you see (it used to miss some).</li>
-    </ul>
-    <h3>🛠️ The Level Maker, upgraded</h3>
-    <ul>
-      <li>A cleaner editor: tools along the top, the board, and a <b>settings panel</b> on the right for whatever you pick. Less scrolling.</li>
-      <li><b>⬚ Select</b> tool: click a dot, enemy or shape to change it, drag to move it. Clicking an enemy opens its menu: <b>Ball types</b>, <b>Shoot pattern</b>, <b>Walk pattern</b>, <b>Settings</b>.</li>
-      <li>New balls, in an order you pick that loops: <b>Trick</b> (looks like it's going to another dot, then turns), <b>Ghost</b> (vanishes mid-air) and <b>Decoy</b> (small, can't hurt you). You can also set how long each enemy's balls take to land.</li>
-      <li><b>Brittle dots</b> break a second after you step on them and come back later. Plus a <b>goal dot</b> for "Reach the goal" levels.</li>
-      <li><b>Shapes</b> (triangle, square, circle) with colours, moves, turns, and settings for invisible, blocks balls and blocks walking. A new <b>Shapes</b> row on the timeline changes them during the level.</li>
-      <li>Background colours, and an option to show players where enemies walk.</li>
-      <li>The <b>Play</b> tab now shows levels made by players: the most liked, the newest and the admin's picks.</li>
-      <li>A new <b>Level Maker tutorial</b> that selects every kind of thing and explains all its settings. Everyone watches it once, the next time they open the Level Maker.</li>
-    </ul>
-    <h3>🔥 Daily streak and new quests</h3>
-    <ul>
-      <li>Claim all your daily quests but one (for example 8 of 9) to keep your <b>daily streak</b> going: ⭐ 50 a day in week 1, then 100, 200, 300, 400, 600, and <b>⭐ 800 a day</b> from week 7. Miss a day and it starts again.</li>
-      <li>Beaten World 4? 3 more quests: beat the World 4 boss again, beat a set World 3 level, and get 10 likes on a level you published (⭐ 200, each level only counts once).</li>
-      <li>The World 2 quest is now a set level each day instead of "any".</li>
-    </ul>
-    <h3>🐔 Level 40 too hard?</h3>
-    <p>There's a <b>Skip</b> button next to level 40. It unlocks the Level Maker and the World 4 quests, but you get the <span class="wussTag">WUSS</span> tag forever: in every game, on the leaderboards and to your friends.</p>
-    <h3>🔧 Fixes</h3>
-    <ul>
-      <li>Daily minigames: your cube no longer gets <b>pulled back</b> while you move.</li>
-      <li>Leaving a game doesn't flash the login screen any more.</li>
-      <li>Each copy of an ability can only be <b>insured once</b>. An insured copy keeps its mark even if it's traded.</li>
-    </ul>
-    <h3>🛡️ Platinum and Diamond insurance</h3>
-    <p>In the <b>Platinum</b> tab you can now risk an ability <b>with insurance</b>. If it doesn't work, you lose nothing but the insurance:</p>
-    <ul>
-      <li><b>Platinum insurance: ⭐ 1,500.</b> If it fails, you keep the ability (instead of it being gone forever).</li>
-      <li><b>Diamond insurance: ⭐ 3,000.</b> If it fails, it stays Platinum (instead of dropping back to normal).</li>
-    </ul>
-    <h3>☠️ Boss Rush: carry on</h3>
-    <p>Lost a Boss Rush run? You can now <b>pay to carry on</b> from the level you died on: <b>⭐ 100</b> for levels 1 to 5, <b>⭐ 1,000</b> for 6 to 10,
-      <b>⭐ 1,100</b> for 11 to 20, <b>⭐ 1,200</b> for 21 to 30, and <b>⭐ 100 more</b> every 10 levels after that.</p>
-    <h3>🎨 A fresh look, and sound!</h3>
-    <ul>
-      <li>The menus have a new look: your <b>level badge</b> and points at the top, a colour for each mode, and buttons you can really press.</li>
-      <li><b>Sound effects</b> for throws, catches, claps, getting out, winning and levelling up. Turn them off or on with the <b>🔊</b> button at the top.</li>
-    </ul>
-    <h3>⭐ New players level up to unlock things</h3>
-    <p>Players who join from now on start with the basics (Find a match, Bot Grind and the Shop) and <b>unlock more as they level up</b>:
-      Story mode at level 3, Friends at 2, Trading at 6, Platinum at 8, High Risk at 9 and everything by level 12. The Level tab shows what's next.
-      <b>You've played before, so you keep everything.</b> Story mode rewards still come from beating its bosses.</p>
-    <h3>🏦 Daily Pool</h3>
-    <p>New in the <b>Board</b> tab, under the board. Put in as many points as you like (at least 10). At <b>midnight</b> (Canberra time)
-      <b>one player wins the whole pool plus a bonus ⭐ 1,000</b>, and everyone else gets <b>half of what they put in back</b>.
-      The more you put in, the better your chance.</p>
-    <h3>⛔ Full Counter got a big upgrade</h3>
-    <ul>
-      <li><b>Platinum Full Counter:</b> nobody can use abilities for <b>2 more turns</b>, and for the rest of that game everyone else's abilities are
-        <b>downgraded</b>: Diamond becomes Platinum, Platinum becomes normal. It now has 1 use.</li>
-      <li><b>Diamond Full Counter:</b> the same power, with 2 uses.</li>
-      <li>Downgraded abilities show a ⬇️.</li>
-    </ul>
-    <h3>⏱️ 2 passes between uses</h3>
-    <p>Any ability with <b>2 uses</b> (every Diamond one, and the 2-use Platinum ones) now needs <b>2 passes</b> before you can use it again.
-      The button shows "Ready again in 2 passes".</p>
-    <h3>🤖 World 4: "you" is a bit kinder</h3>
-    <ul>
-      <li>Its last phase and final attack are <b>10% slower</b>.</li>
-      <li>In its last phase, when your controls flip, <b>the waves stop for a moment</b> so you notice, and the "flipped" timer waits too.</li>
-      <li>Just before your controls flip, the screen <b>slowly turns blue</b> for a second, so you know it's coming.</li>
-      <li>In its <b>last phase and final attack</b>, the red lines showing where each dodgeball is going <b>stay on screen until it lands</b>, even when the ball goes invisible.</li>
-      <li>The first time it gets you, it <b>catches you</b> ("i'm not finished playing yet.") and you carry on. Get hit again and you're back to wave 1, with a new extra life.</li>
-    </ul>
-    <h3>🟦 Idle Clicker</h3>
-    <p><b>14 upgrades</b> now, unlocking one by one, and 1st place at midnight wins <b>800 points</b>.
-      If you stop clicking for a few minutes or switch tabs it <b>pauses</b>, but your squares keep growing. The leaderboard updates every minute.</p>
-    <h3>Fixes</h3>
-    <ul>
-      <li>"Clap Catch is resting" no longer shows up when the game isn't actually resting.</li>
-      <li>Empty games close sooner, so the free servers last longer for everyone.</li>
-    </ul>
-  </div>
-  <button type="button" id="newsClose">Got it!</button>
-</div></div>
-<div id="unlockModal"><div class="box">
-  <div class="unlockBurst">⭐</div>
-  <h2 id="unlockTitle">Level up!</h2>
-  <div class="muted">You just unlocked:</div>
-  <div id="unlockList"></div>
-  <button type="button" id="unlockClose">Let's go!</button>
-</div></div>
-<div id="keyModal"><div class="box">
-  <div class="row" style="justify-content:space-between"><h2 style="margin:0">⌨️ Keys</h2><button type="button" class="ghost" onclick="closeKeys()">Done</button></div>
-  <div class="muted small">Click a key, then press the new one. If it's already used, the two swap. Saved in this browser.</div>
-  <div id="keyList"></div>
-  <button type="button" class="secondary" onclick="KEYS = Object.assign({}, KEY_DEFAULTS); saveKeys(); renderKeys();">Reset to default</button>
-</div></div>
-<div id="annTemp" hidden><div class="annTempInner"><span class="annTempIcon">📢</span><div class="annTempText"><div id="annTempBy" class="annTempBy"></div><div id="annTempMsg"></div></div></div><div class="annTempBar"><div id="annTempFill"></div></div></div>
-<div id="toast"></div>
-<div id="fxOverlay"></div>
+  <main id="login">
+    <h1 class="logo">Open <span>World</span></h1>
+    <form id="loginForm" class="card authCard" autocomplete="on">
+      <div class="note">Already play Clap Catch? Log in with your Clap Catch account: same username, same password.</div>
+      <h2>Log in or create an account</h2>
+      <input id="username" type="text" placeholder="Username" maxlength="16" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" required>
+      <div class="row"><button id="loginBtn" type="submit">Log in</button><button id="signupBtn" type="button" class="secondary">Create account</button></div>
+      <p id="err" role="alert"></p>
+      <div class="muted small">No email needed. There's no password reset, so keep your password safe.</div>
+    </form>
+  </main>
 
-<!-- ================= DAILY LIMIT ================= -->
-<div id="limitScreen" hidden>
-  <div class="card limitCard">
-    <div class="limitIcon">😴</div>
-    <h2>Clap Catch is resting</h2>
-    <p data-u3="Clap Catch runs on free servers, and today's free limit has been used up.">Clap Catch runs on <b>free</b> game servers. Free servers can only handle a certain amount of playing each day,
-       and so many games were played today that the free amount has run out.</p>
-    <p class="limitBack">It comes back by itself at <b id="limitTime">11:00 am</b> (your time).</p>
-    <p data-u3="Your points, packs, skins and trades are safe. A game that was still going won't count."><b>Nothing is lost.</b> Your points, packs, skins and trades are all safe.
-       If you were in the middle of a game, that game just won't count.</p>
-    <p class="muted" data-u3="This page reloads when it's back.">Nobody needs to do anything, it fixes itself. This page will reload on its own when it's back.</p>
-    <button type="button" id="limitAgain" onclick="location.reload()">Check again</button>
-  </div>
-</div>
-
-<script src="js/config.js"></script>
-<script src="js/shared.js"></script>
-<script src="js/skins.js"></script>
-<script src="js/tags.js"></script>
-<script src="js/keys.js"></script>
-<script src="js/net.js"></script>
-<script src="js/game-net.js"></script>
-<script src="js/game-draw.js"></script>
-<script src="js/maps.js"></script>
-<script src="js/story-draw.js"></script>
-<script src="js/sfx.js"></script>
-<script src="js/look.js"></script>
-<script src="js/unlocks.js"></script>
-<script src="js/app.js"></script>
-<script src="js/tutorial.js"></script>
-<script src="js/admin.js"></script>
-<script src="js/announce.js"></script>
-<script src="js/star.js"></script>
-<script src="js/profanity.js"></script>
-<script src="js/extras.js"></script>
-<script src="js/wuss.js"></script>
-<script src="js/minigame.js"></script>
-<script src="js/arena.js"></script>
-<script src="js/maker.js"></script>
-<script src="js/maker-tour.js"></script>
-<script src="js/hub.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
